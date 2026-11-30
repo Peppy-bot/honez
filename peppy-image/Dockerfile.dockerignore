@@ -1,0 +1,3 @@
+# The build stage runs `git describe` (the version of zenohd): keep .git and
+# .github, so that git sees a clean tree.
+target
