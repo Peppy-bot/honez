@@ -132,8 +132,10 @@ jobs:
   manifest:
     needs: [version, build]
     runs-on: ubuntu-24.04
+    # The digest alone: GitHub drops a job output that holds the value of a
+    # secret, and the name of the image holds the Docker Hub user.
     outputs:
-      pin: ${{ steps.pin.outputs.pin }}
+      digest: ${{ steps.pin.outputs.digest }}
     steps:
       - uses: actions/download-artifact@v8.0.2
         with:
@@ -159,7 +161,7 @@ jobs:
           RELEASE: ${{ needs.version.outputs.release }}
         run: |
           digest=$(docker buildx imagetools inspect "$IMAGE:$RELEASE" --format '{{json .Manifest}}' | jq -r .digest)
-          echo "pin=$IMAGE:$RELEASE@$digest" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Pin: \`$IMAGE:$RELEASE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   release:
@@ -168,6 +170,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Require the digest of the image
+        env:
+          DIGEST: ${{ needs.manifest.outputs.digest }}
+        run: |
+          if [ -z "$DIGEST" ]; then
+            echo "::error::The manifest job gave no digest of the image"
+            exit 1
+          fi
       - uses: actions/checkout@v7.0.1
       # A re-run of this job finds the tag that its first attempt pushed.
       - name: Push the tag of the release
@@ -192,10 +202,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ needs.version.outputs.release }}
           PREVIOUS: ${{ needs.version.outputs.previous }}
-          PIN: ${{ needs.manifest.outputs.pin }}
+          DIGEST: ${{ needs.manifest.outputs.digest }}
           REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          notes="Image: \`$PIN\`
+          notes="Image: \`$IMAGE:$RELEASE@$DIGEST\`
 
           Cargo: \`zenoh = { git = \"$REPOSITORY\", tag = \"$RELEASE\" }\`"
           start=()
