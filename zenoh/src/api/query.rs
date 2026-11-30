@@ -234,6 +234,24 @@ impl From<Reply> for Result<Sample, ReplyError> {
 
 pub(crate) struct LivelinessQueryState {
     pub(crate) callback: Callback<Reply>,
+    pub(crate) phase: LivelinessQueryPhase,
+}
+
+/// Where a liveliness query is between its `Interest` and its `DeclareFinal`.
+///
+/// `Primitives::send_interest` gives the tokens that the local routing tables
+/// match to the session before it returns, while a `DeclareFinal` from a remote
+/// face can come on another thread at any time after the interest left. A query
+/// ends only when both happened, so that no token of the local tables comes
+/// after the query is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LivelinessQueryPhase {
+    /// `send_interest` has not returned and no `DeclareFinal` came.
+    Sending,
+    /// A `DeclareFinal` came while `send_interest` had not returned.
+    SendingFinalized,
+    /// `send_interest` returned: the next `DeclareFinal` ends the query.
+    Sent,
 }
 
 pub(crate) struct QueryState {
