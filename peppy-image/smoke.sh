@@ -1,16 +1,25 @@
 #!/usr/bin/env sh
 # Smoke test of an image built from peppy-image/Dockerfile: zenohd starts, says
-# which commit it was built from, and loads its REST plugin.
-# Usage: peppy-image/smoke.sh <image>
+# which version it was built from, and loads its REST plugin. With <release>,
+# the version must be that release.
+# Usage: peppy-image/smoke.sh <image> [<release>]
 set -eu
 image=$1
+release=${2:-}
 port=${SMOKE_REST_PORT:-18000}
 
 version=$(docker run --rm "$image" --version | tail -n 1)
 case "$version" in
-  "zenohd v"*" built with rustc "*) echo "smoke: $version" ;;
+  "zenohd v"*" built with rustc "*) ;;
   *) echo "smoke: unexpected version line: $version" >&2; exit 1 ;;
 esac
+if [ -n "$release" ]; then
+  case "$version" in
+    "zenohd v$release built with rustc "*) ;;
+    *) echo "smoke: the version line does not name the release $release: $version" >&2; exit 1 ;;
+  esac
+fi
+echo "smoke: $version"
 
 config=$(mktemp)
 trap 'rm -f "$config"; [ -n "${id:-}" ] && docker rm -f "$id" > /dev/null 2>&1' EXIT

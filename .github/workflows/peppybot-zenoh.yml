@@ -1,0 +1,204 @@
+# The releases of the fork Peppy-bot/zenoh and its image docker.io/peppybot/zenoh
+# (peppy-image/Dockerfile). PEPPY.md tells what a release is and who uses it.
+#
+# A run by hand on `main` makes the next release `<version>-<n>` of its commit
+# (peppy-image/next-release.sh). It builds the image for linux/amd64 and
+# linux/arm64, each on a runner of its own architecture, and runs
+# peppy-image/smoke.sh on each. Then it pushes the image with the tag of the
+# release, pushes the annotated git tag, and publishes the GitHub release. The
+# job summary and the release notes give the pin of the image,
+# `docker.io/peppybot/zenoh:<version>-<n>@sha256:<digest>`. To finish a run
+# that failed, re-run its failed jobs: they keep the number of the release.
+#
+# A pull request tests peppy-image/next-release.sh, builds the linux/amd64
+# image and runs peppy-image/smoke.sh on it, with no push.
+name: peppybot/zenoh
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, so that two runs never take the same number. A new
+# push to a pull request replaces its older run.
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'peppybot-zenoh-release' || format('peppybot-zenoh-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: docker.io/peppybot/zenoh
+
+jobs:
+  smoke:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      # zenohd takes its version from `git describe`: the build context keeps
+      # `.git`, so the token must not stay in its configuration.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: peppy-image/next-release-test.sh
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: peppy-image/Dockerfile
+          platforms: linux/amd64
+          tags: peppybot-zenoh:smoke
+          load: true
+      - run: peppy-image/smoke.sh peppybot-zenoh:smoke
+
+  version:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.next.outputs.release }}
+      previous: ${{ steps.next.outputs.previous }}
+    steps:
+      - name: Refuse a branch other than main
+        if: github.ref != 'refs/heads/main'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::A release is made from main, not from $REF"
+          exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: next
+        run: peppy-image/next-release.sh >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # `git describe` names an annotated tag on the commit: the tag of the
+      # release, in this checkout alone, makes zenohd say `v<version>-<n>`.
+      - name: Tag the checkout with the release
+        env:
+          RELEASE: ${{ needs.version.outputs.release }}
+        run: |
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$RELEASE" -m "$RELEASE"
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: peppy-image/Dockerfile
+          platforms: ${{ matrix.platform }}
+          tags: peppybot-zenoh:smoke
+          load: true
+      - run: peppy-image/smoke.sh peppybot-zenoh:smoke "$RELEASE"
+        env:
+          RELEASE: ${{ needs.version.outputs.release }}
+      - uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # The same build as the smoke test, from the cache of the builder.
+      - id: push
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: peppy-image/Dockerfile
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the digest of the platform image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: digests/*
+          if-no-files-found: error
+
+  manifest:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    outputs:
+      pin: ${{ steps.pin.outputs.pin }}
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Tag the multi-platform image with the release
+        working-directory: digests
+        env:
+          RELEASE: ${{ needs.version.outputs.release }}
+        run: |
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create --tag "$IMAGE:$RELEASE" "${sources[@]}"
+      - id: pin
+        name: Report the pin
+        env:
+          RELEASE: ${{ needs.version.outputs.release }}
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$RELEASE" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "pin=$IMAGE:$RELEASE@$digest" >> "$GITHUB_OUTPUT"
+          echo "Pin: \`$IMAGE:$RELEASE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: [version, manifest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # A re-run of this job finds the tag that its first attempt pushed.
+      - name: Push the tag of the release
+        env:
+          RELEASE: ${{ needs.version.outputs.release }}
+        run: |
+          tagged=$(git ls-remote --tags origin "refs/tags/$RELEASE^{}" | cut -f1)
+          if [ -n "$tagged" ]; then
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::The tag $RELEASE is on $tagged, not on $GITHUB_SHA"
+              exit 1
+            fi
+            echo "The tag $RELEASE is already on $GITHUB_SHA"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "$RELEASE" -m "$RELEASE"
+          git push origin "refs/tags/$RELEASE"
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.version.outputs.release }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+          PIN: ${{ needs.manifest.outputs.pin }}
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          notes="Image: \`$PIN\`
+
+          Cargo: \`zenoh = { git = \"$REPOSITORY\", tag = \"$RELEASE\" }\`"
+          start=()
+          if [ -n "$PREVIOUS" ]; then start=(--notes-start-tag "$PREVIOUS"); fi
+          gh release create "$RELEASE" --verify-tag --title "$RELEASE" \
+            --notes "$notes" --generate-notes "${start[@]}"
