@@ -108,8 +108,8 @@ use crate::{
         publisher::{Priority, PublisherState},
         querier::QuerierState,
         query::{
-            ConsolidationMode, LivelinessQueryState, QueryConsolidation, QueryState, QueryTarget,
-            Reply, ReplyKeyExpr,
+            ConsolidationMode, LivelinessQueryPhase, LivelinessQueryState, QueryConsolidation,
+            QueryState, QueryTarget, Reply, ReplyKeyExpr,
         },
         queryable::{Query, QueryInner, QueryableState, ReplyPrimitives},
         sample::{Locality, QoS, Sample, SampleKind},
@@ -2642,6 +2642,12 @@ impl Session {
         self.0.runtime.static_runtime()
     }
 
+    /// Sends the messages of the session to `primitives` in place of the routing tables.
+    #[cfg(test)]
+    pub(crate) fn replace_primitives(&self, primitives: Arc<dyn Primitives>) {
+        zwrite!(self.0.state).primitives = Some(primitives);
+    }
+
     // Important: this function should be called while state lock is being held, to ensure that
     // on_cancel callback will not be fired until query is registered.
     #[cfg(not(feature = "unstable"))]
@@ -2937,9 +2943,13 @@ impl Session {
 
         tracing::trace!("Register liveliness query {}", id);
         let wexpr = key_expr.to_wire(self).to_owned();
-        state
-            .liveliness_queries
-            .insert(id, LivelinessQueryState { callback });
+        state.liveliness_queries.insert(
+            id,
+            LivelinessQueryState {
+                callback,
+                phase: LivelinessQueryPhase::Sending,
+            },
+        );
         drop(state);
 
         primitives.send_interest(&mut Interest {
@@ -2951,6 +2961,25 @@ impl Session {
             ext_tstamp: None,
             ext_nodeid: interest::ext::NodeIdType::DEFAULT,
         });
+
+        // `send_interest` gave the tokens of the local routing tables to the
+        // query before it returned. A `DeclareFinal` that came meanwhile from a
+        // remote face could not end the query before them: end it now.
+        let mut state = zwrite!(self.0.state);
+        let finished_query = match state.liveliness_queries.entry(id) {
+            Entry::Occupied(query)
+                if query.get().phase == LivelinessQueryPhase::SendingFinalized =>
+            {
+                Some(query.remove())
+            }
+            Entry::Occupied(mut query) => {
+                query.get_mut().phase = LivelinessQueryPhase::Sent;
+                None
+            }
+            Entry::Vacant(_) => None,
+        };
+        drop(state);
+        drop(finished_query);
 
         Ok(())
     }
@@ -3327,7 +3356,20 @@ impl Primitives for WeakSession {
                 };
 
                 let mut state = zwrite!(self.0.state);
-                let _ = state.liveliness_queries.remove(&interest_id);
+                let finished_query = match state.liveliness_queries.entry(interest_id) {
+                    // The tokens of the local routing tables can still come:
+                    // `liveliness_query` ends the query when `send_interest` returns.
+                    Entry::Occupied(mut query)
+                        if query.get().phase == LivelinessQueryPhase::Sending =>
+                    {
+                        query.get_mut().phase = LivelinessQueryPhase::SendingFinalized;
+                        None
+                    }
+                    Entry::Occupied(query) => Some(query.remove()),
+                    Entry::Vacant(_) => None,
+                };
+                drop(state);
+                drop(finished_query);
             }
         }
     }
