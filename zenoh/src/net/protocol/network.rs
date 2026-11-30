@@ -1187,7 +1187,9 @@ impl Network {
     }
 
     fn successor_entry(&self, src: NodeIndex, dst: NodeIndex) -> Option<SuccessorEntry> {
-        let succ = self.trees[src.index()].directions[dst.index()]?;
+        // A link adds its node to the graph at once, and the trees cover that
+        // node only from their next computation: until then it has no successor.
+        let succ = (*self.trees.get(src.index())?.directions.get(dst.index())?)?;
         Some(SuccessorEntry {
             source: self.graph[src].zid,
             destination: self.graph[dst].zid,
@@ -1406,6 +1408,79 @@ mod tests {
                 .count(),
             1,
             "b1's links info in a's graph should be non-empty"
+        );
+    }
+
+    /// Verifies that a node that the trees do not cover yet has no route
+    /// successor, and that asking for one does not panic. A link adds its node
+    /// to the graph at once, and the trees cover that node only from their
+    /// next computation, while the admin space
+    /// (`@/<zid>/router/route/successor/**`) can ask at any time.
+    #[test]
+    fn test_route_successor_of_a_node_that_the_trees_do_not_cover_yet() {
+        use zenoh_transport::unicast::test_helpers::mock_transport_unicast;
+
+        let r0_zid = "a0".parse::<ZenohIdProto>().unwrap();
+        let r1_zid = "a1".parse::<ZenohIdProto>().unwrap();
+
+        let mut net = Network::new(
+            "[Test]".to_string(),
+            r0_zid,
+            minimal_runtime(WhatAmI::Router),
+            /* full_linkstate */ true,
+            /* gossip */ false,
+            /* gossip_multihop */ false,
+            WhatAmIMatcher::empty(),
+            AutoConnect::disabled(),
+            HashMap::new(),
+            Bound::default(),
+        );
+
+        let (transport, transport_guard) =
+            mock_transport_unicast(r1_zid, WhatAmI::Router, Arc::new(|_| {}));
+        mem::forget(transport_guard);
+        net.add_link(transport);
+        net.link_states(
+            vec![
+                LinkState {
+                    psid: 0,
+                    sn: 1, // NOTE: this should be > 0 so it overrides `add_link`
+                    zid: Some(r1_zid),
+                    whatami: Some(WhatAmI::Router),
+                    locators: None,
+                    links: vec![1],
+                    link_weights: None,
+                    is_gateway: false,
+                },
+                LinkState {
+                    psid: 1,
+                    sn: 0,
+                    zid: Some(r0_zid),
+                    whatami: Some(WhatAmI::Router),
+                    locators: None,
+                    links: vec![],
+                    link_weights: None,
+                    is_gateway: false,
+                },
+            ],
+            r1_zid,
+        );
+
+        assert_eq!(
+            net.route_successor(r0_zid, r1_zid),
+            None,
+            "a0's trees do not cover a1 before their next computation"
+        );
+        assert!(
+            net.route_successors().is_empty(),
+            "no successor before the next computation of the trees"
+        );
+
+        net.compute_trees();
+        assert_eq!(
+            net.route_successor(r0_zid, r1_zid),
+            Some(r1_zid),
+            "a0 routes to a1 once its trees cover a1"
         );
     }
 
