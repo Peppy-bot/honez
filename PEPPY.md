@@ -6,7 +6,7 @@ Peppy-bot/zenoh is a fork of [eclipse-zenoh/zenoh](https://github.com/eclipse-ze
 
 ## Tests
 
-Each pull request and each commit of `main` runs the workflow `tests` (`.github/workflows/tests.yml`): the tests of zenoh that the upstream workflow CI runs, on Linux, macOS and Windows, and the memory leak check `ci/valgrind-check`. Its job `all` passes only when all the tests pass.
+Each pull request and each commit of `main` runs the workflow `tests` (`.github/workflows/tests.yml`): the tests of zenoh that the upstream workflow CI runs, on Linux, macOS and Windows, and the memory leak check `ci/valgrind-check`. Its job `all` passes only when all the tests pass. The ruleset "Pull requests into main pass the tests" of the repository requires the check `all` for a merge into `main`.
 
 ## Releases
 
