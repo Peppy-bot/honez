@@ -918,16 +918,6 @@ impl TransportManager {
             .collect()
     }
 
-    pub fn get_transports_unicast_blocking(&self) -> Vec<TransportUnicast> {
-        self.state
-            .unicast
-            .transports
-            .blocking_lock()
-            .values()
-            .map(|t| TransportUnicast(Arc::downgrade(t)))
-            .collect()
-    }
-
     pub(super) async fn del_transport_unicast(&self, peer: &ZenohIdProto) -> ZResult<()> {
         zasynclock!(self.state.unicast.transports)
             .remove(peer)
@@ -981,5 +971,14 @@ impl TransportManager {
 impl TransportManager {
     pub fn get_auth_handle_unicast(&self) -> Arc<Auth> {
         self.state.unicast.authenticator.clone()
+    }
+}
+
+#[cfg(feature = "test")]
+impl TransportManager {
+    /// Takes the lock of the map of the unicast transports, and holds it until the returned guard
+    /// drops. While the guard lives, each call that reads or changes the map waits.
+    pub async fn lock_transports_unicast(&self) -> impl Send + 'static {
+        self.state.unicast.transports.clone().lock_owned().await
     }
 }

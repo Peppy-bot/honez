@@ -145,11 +145,22 @@ fn ke_adv_prefix(own_zid: &keyexpr) -> OwnedKeyExpr {
 }
 
 fn ke_transport(transport: &Transport) -> OwnedKeyExpr {
-    if transport.is_multicast {
-        KE_TRANSPORT_MULTICAST / &transport.zid.into_keyexpr()
+    ke_transport_of(&transport.zid, transport.is_multicast)
+}
+
+fn ke_transport_of(zid: &ZenohId, is_multicast: bool) -> OwnedKeyExpr {
+    if is_multicast {
+        KE_TRANSPORT_MULTICAST / &zid.into_keyexpr()
     } else {
-        KE_TRANSPORT_UNICAST / &transport.zid.into_keyexpr()
+        KE_TRANSPORT_UNICAST / &zid.into_keyexpr()
     }
+}
+
+/// The key of the transport of a link. A link of a multicast transport has a group locator,
+/// and a link of a unicast transport has none (`zenoh_link::Link::new_multicast` and
+/// `zenoh_link::Link::new_unicast`).
+fn ke_transport_of_link(link: &Link) -> OwnedKeyExpr {
+    ke_transport_of(&link.zid, link.group.is_some())
 }
 
 fn ke_link(link: &Link) -> OwnedKeyExpr {
@@ -241,58 +252,49 @@ pub(crate) fn init(session: WeakSession) {
 
     // Subscribe to link events and publish them to the adminspace
     // key "@/<own_zid>/session/transport/<unicast|multicast>/<peer_zid>/link/<link_hash>"
+    // The key comes from the link alone: the callback runs on a thread of a zenoh runtime, and
+    // a wait there for the transports of the runtime can hold that thread while the task that
+    // holds the transports needs it.
     let callback = Callback::from({
         let session = session.clone();
         let own_zid = session.zid().into_keyexpr();
         move |event: LinkEvent| {
-            // Find the transport to determine if it's multicast
-            let transport_zid = &event.link.zid;
-            let transport = session
-                .runtime()
-                .get_transports_blocking()
-                .into_iter()
-                .find(|t| t.zid == *transport_zid);
-
-            if let Some(transport) = transport {
-                let key_expr =
-                    ke_prefix(&own_zid) / &ke_transport(&transport) / &ke_link(&event.link);
-                let key_expr = KeyExpr::from(key_expr);
-                tracing::trace!(
-                    "Publishing link event: {:?} : {:?} on {}",
-                    &event.kind,
-                    &event.link,
-                    key_expr
-                );
-                let payload = match &event.kind {
-                    SampleKind::Put => {
-                        serde_json::to_vec(&LinkJson::from(event.link)).unwrap_or_default()
-                    }
-                    SampleKind::Delete => Vec::new(),
-                };
-                if let Err(e) = session.resolve_put(
-                    &key_expr,
-                    payload.into(),
-                    event.kind,
-                    Encoding::APPLICATION_JSON,
-                    CongestionControl::default(),
-                    Priority::default(),
-                    false,
-                    Locality::SessionLocal,
-                    #[cfg(feature = "unstable")]
-                    Reliability::default(),
-                    None,
-                    #[cfg(feature = "unstable")]
-                    None,
-                    None,
-                    #[cfg(feature = "unstable")]
-                    None,
-                ) {
-                    if e.downcast_ref::<SessionClosedError>().is_none() {
-                        tracing::error!("Unable to publish link event: {}", e);
-                    }
+            let key_expr =
+                ke_prefix(&own_zid) / &ke_transport_of_link(&event.link) / &ke_link(&event.link);
+            let key_expr = KeyExpr::from(key_expr);
+            tracing::trace!(
+                "Publishing link event: {:?} : {:?} on {}",
+                &event.kind,
+                &event.link,
+                key_expr
+            );
+            let payload = match &event.kind {
+                SampleKind::Put => {
+                    serde_json::to_vec(&LinkJson::from(event.link)).unwrap_or_default()
                 }
-            } else {
-                tracing::warn!("Unable to find transport for link event: {}", transport_zid);
+                SampleKind::Delete => Vec::new(),
+            };
+            if let Err(e) = session.resolve_put(
+                &key_expr,
+                payload.into(),
+                event.kind,
+                Encoding::APPLICATION_JSON,
+                CongestionControl::default(),
+                Priority::default(),
+                false,
+                Locality::SessionLocal,
+                #[cfg(feature = "unstable")]
+                Reliability::default(),
+                None,
+                #[cfg(feature = "unstable")]
+                None,
+                None,
+                #[cfg(feature = "unstable")]
+                None,
+            ) {
+                if e.downcast_ref::<SessionClosedError>().is_none() {
+                    tracing::error!("Unable to publish link event: {}", e);
+                }
             }
         }
     });
@@ -344,5 +346,93 @@ pub(crate) fn on_admin_query(
             let link_json = LinkJson::from(link);
             reply(match_prefix, reply_prefix, &ke_link, &query, &link_json);
         }
+    }
+}
+
+#[cfg(all(test, feature = "test", feature = "transport_tcp"))]
+mod tests {
+    use zenoh_config::{Config, ZenohId};
+    use zenoh_protocol::core::ZenohIdProto;
+
+    use crate::{
+        api::{info::LinkEvent, session::Session},
+        handlers::Callback,
+        sample::SampleKind,
+    };
+
+    async fn open_peer(endpoints_key: &str, endpoints: &str) -> Session {
+        let mut config = Config::default();
+        config.insert_json5("mode", r#""peer""#).unwrap();
+        config
+            .insert_json5("scouting/multicast/enabled", "false")
+            .unwrap();
+        config.insert_json5(endpoints_key, endpoints).unwrap();
+        crate::open(config).await.unwrap()
+    }
+
+    /// Waits until `session` has a link to the peer `peer`.
+    async fn wait_for_link(session: &Session, peer: ZenohId) {
+        let (sender, receiver) = flume::unbounded();
+        let _listener = session
+            .declare_transport_links_listener_inner(
+                Callback::from(move |event: LinkEvent| {
+                    let _ = sender.send(event);
+                }),
+                true,
+                None,
+                None,
+            )
+            .unwrap();
+        while let Ok(event) = receiver.recv_async().await {
+            if event.kind == SampleKind::Put && event.link.zid == peer {
+                return;
+            }
+        }
+        panic!("the link events of the session ended before a link to {peer}");
+    }
+
+    /// The admin space publishes a link event while the map of the transports of the runtime is
+    /// locked: a burst of link events must not take the threads of a zenoh runtime while the task
+    /// that holds the map needs one. The test sends the event on a thread of a tokio runtime,
+    /// where a wait for the lock panics ("Cannot block the current thread from within a runtime")
+    /// and does not block for ever.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn admin_space_publishes_a_link_event_while_the_transport_map_is_locked() {
+        zenoh_util::init_log_from_env_or("error");
+
+        let listener = open_peer("listen/endpoints", r#"["tcp/127.0.0.1:0"]"#).await;
+        let locator = listener.runtime().get_locators()[0].to_string();
+        let connector = open_peer("connect/endpoints", &format!(r#"["{locator}"]"#)).await;
+        wait_for_link(&listener, connector.zid()).await;
+
+        let manager = listener.runtime().static_runtime().unwrap().manager();
+        let connector_zid: ZenohIdProto = connector.zid().into();
+        let link = manager
+            .get_transport_unicast(&connector_zid)
+            .await
+            .unwrap()
+            .get_links()
+            .unwrap()
+            .remove(0);
+        let link_events = listener
+            .declare_subscriber(format!(
+                "@/{}/session/transport/unicast/{}/link/*",
+                listener.zid(),
+                connector.zid()
+            ))
+            .await
+            .unwrap();
+
+        let transports = manager.lock_transports_unicast().await;
+        listener.broadcast_link_event(SampleKind::Put, connector_zid, &link, false, false);
+        let sample = link_events
+            .try_recv()
+            .unwrap()
+            .expect("the admin space publishes the link event at once");
+        drop(transports);
+
+        assert_eq!(sample.kind(), SampleKind::Put);
+        connector.close().await.unwrap();
+        listener.close().await.unwrap();
     }
 }
