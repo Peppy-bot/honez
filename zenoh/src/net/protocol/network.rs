@@ -1187,11 +1187,15 @@ impl Network {
     }
 
     fn successor_entry(&self, src: NodeIndex, dst: NodeIndex) -> Option<SuccessorEntry> {
-        let succ = self.trees[src.index()].directions[dst.index()]?;
+        // The graph changes at once, and the trees only at their next
+        // computation. Until then, a node that a link added has no direction,
+        // and a direction can point to a node that the graph removed: neither
+        // has a successor.
+        let succ = (*self.trees.get(src.index())?.directions.get(dst.index())?)?;
         Some(SuccessorEntry {
             source: self.graph[src].zid,
             destination: self.graph[dst].zid,
-            successor: self.graph[succ].zid,
+            successor: self.graph.node_weight(succ)?.zid,
         })
     }
 
@@ -1406,6 +1410,179 @@ mod tests {
                 .count(),
             1,
             "b1's links info in a's graph should be non-empty"
+        );
+    }
+
+    /// Verifies that a node that the trees do not cover yet has no route
+    /// successor, and that asking for one does not panic. A link adds its node
+    /// to the graph at once, and the trees cover that node only from their
+    /// next computation, while the admin space
+    /// (`@/<zid>/router/route/successor/**`) can ask at any time.
+    #[test]
+    fn test_route_successor_of_a_node_that_the_trees_do_not_cover_yet() {
+        use zenoh_transport::unicast::test_helpers::mock_transport_unicast;
+
+        let r0_zid = "a0".parse::<ZenohIdProto>().unwrap();
+        let r1_zid = "a1".parse::<ZenohIdProto>().unwrap();
+
+        let mut net = Network::new(
+            "[Test]".to_string(),
+            r0_zid,
+            minimal_runtime(WhatAmI::Router),
+            /* full_linkstate */ true,
+            /* gossip */ false,
+            /* gossip_multihop */ false,
+            WhatAmIMatcher::empty(),
+            AutoConnect::disabled(),
+            HashMap::new(),
+            Bound::default(),
+        );
+
+        let (transport, transport_guard) =
+            mock_transport_unicast(r1_zid, WhatAmI::Router, Arc::new(|_| {}));
+        mem::forget(transport_guard);
+        net.add_link(transport);
+        net.link_states(
+            vec![
+                LinkState {
+                    psid: 0,
+                    sn: 1, // NOTE: this should be > 0 so it overrides `add_link`
+                    zid: Some(r1_zid),
+                    whatami: Some(WhatAmI::Router),
+                    locators: None,
+                    links: vec![1],
+                    link_weights: None,
+                    is_gateway: false,
+                },
+                LinkState {
+                    psid: 1,
+                    sn: 0,
+                    zid: Some(r0_zid),
+                    whatami: Some(WhatAmI::Router),
+                    locators: None,
+                    links: vec![],
+                    link_weights: None,
+                    is_gateway: false,
+                },
+            ],
+            r1_zid,
+        );
+
+        assert_eq!(
+            net.route_successor(r0_zid, r1_zid),
+            None,
+            "a0's trees do not cover a1 before their next computation"
+        );
+        assert!(
+            net.route_successors().is_empty(),
+            "no successor before the next computation of the trees"
+        );
+
+        net.compute_trees();
+        assert_eq!(
+            net.route_successor(r0_zid, r1_zid),
+            Some(r1_zid),
+            "a0 routes to a1 once its trees cover a1"
+        );
+    }
+
+    /// Verifies that a route through a node that the graph removed has no
+    /// successor until the next computation of the trees, and that asking for
+    /// one does not panic. a0 reaches a2 through a1, and also through a3 and
+    /// a4. When a1 goes, a2 stays in the graph, while the direction of a0's
+    /// tree to a2 still points to a1.
+    #[test]
+    fn test_route_successor_through_a_node_that_the_graph_removed() {
+        use zenoh_transport::unicast::test_helpers::mock_transport_unicast;
+
+        let a0 = "a0".parse::<ZenohIdProto>().unwrap();
+        let a1 = "a1".parse::<ZenohIdProto>().unwrap();
+        let a2 = "a2".parse::<ZenohIdProto>().unwrap();
+        let a3 = "a3".parse::<ZenohIdProto>().unwrap();
+        let a4 = "a4".parse::<ZenohIdProto>().unwrap();
+
+        let mut net = Network::new(
+            "[Test]".to_string(),
+            a0,
+            minimal_runtime(WhatAmI::Router),
+            /* full_linkstate */ true,
+            /* gossip */ false,
+            /* gossip_multihop */ false,
+            WhatAmIMatcher::empty(),
+            AutoConnect::disabled(),
+            HashMap::new(),
+            Bound::default(),
+        );
+        for zid in [a1, a3] {
+            let (transport, transport_guard) =
+                mock_transport_unicast(zid, WhatAmI::Router, Arc::new(|_| {}));
+            mem::forget(transport_guard);
+            net.add_link(transport);
+        }
+
+        let router = |psid, zid, links| LinkState {
+            psid,
+            sn: 1,
+            zid: Some(zid),
+            whatami: Some(WhatAmI::Router),
+            locators: None,
+            links,
+            link_weights: None,
+            is_gateway: false,
+        };
+        // a0 - a1 - a2 - a4 - a3 - a0
+        net.link_states(
+            vec![
+                router(0, a1, vec![1, 2]),
+                LinkState {
+                    sn: 0,
+                    ..router(1, a0, vec![])
+                },
+                router(2, a2, vec![0, 3]),
+                router(3, a4, vec![2, 4]),
+                router(4, a3, vec![3, 1]),
+            ],
+            a1,
+        );
+        net.compute_trees();
+        assert_eq!(
+            net.route_successor(a0, a2),
+            Some(a1),
+            "a0 reaches a2 through a1, the shorter path"
+        );
+
+        // a2 loses its link to a1, and a0 loses its link to a1.
+        net.link_states(
+            vec![
+                LinkState {
+                    sn: 2,
+                    ..router(0, a2, vec![1])
+                },
+                router(1, a4, vec![]),
+            ],
+            a3,
+        );
+        net.remove_link(&a1);
+        assert!(net.get_idx(&a1).is_none(), "the graph removed a1");
+        assert!(net.get_idx(&a2).is_some(), "a2 stays, through a3 and a4");
+
+        assert_eq!(
+            net.route_successor(a0, a2),
+            None,
+            "the direction of a0's tree to a2 points to a1 until the next computation"
+        );
+        assert!(
+            net.route_successors()
+                .iter()
+                .all(|entry| entry.successor != a1),
+            "no successor is a node that the graph removed"
+        );
+
+        net.compute_trees();
+        assert_eq!(
+            net.route_successor(a0, a2),
+            Some(a3),
+            "a0 reaches a2 through a3 once its trees no longer have a1"
         );
     }
 
