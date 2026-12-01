@@ -918,14 +918,11 @@ impl TransportManager {
             .collect()
     }
 
-    pub fn get_transports_unicast_blocking(&self) -> Vec<TransportUnicast> {
-        self.state
-            .unicast
-            .transports
-            .blocking_lock()
-            .values()
-            .map(|t| TransportUnicast(Arc::downgrade(t)))
-            .collect()
+    /// Holds the lock of the map of the unicast transports until the returned guard
+    /// drops. A test takes it to make each task that needs the map wait.
+    #[cfg(feature = "test")]
+    pub async fn hold_transports_unicast_lock(&self) -> impl Drop + Send {
+        self.state.unicast.transports.clone().lock_owned().await
     }
 
     pub(super) async fn del_transport_unicast(&self, peer: &ZenohIdProto) -> ZResult<()> {

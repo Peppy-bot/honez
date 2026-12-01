@@ -144,12 +144,13 @@ fn ke_adv_prefix(own_zid: &keyexpr) -> OwnedKeyExpr {
     KE_ADV_PREFIX / KE_PUB / own_zid / KE_EMPTY / KE_EMPTY / KE_AT / KE_AT / own_zid / KE_SESSION
 }
 
-fn ke_transport(transport: &Transport) -> OwnedKeyExpr {
-    if transport.is_multicast {
-        KE_TRANSPORT_MULTICAST / &transport.zid.into_keyexpr()
+fn ke_transport(zid: &ZenohId, is_multicast: bool) -> OwnedKeyExpr {
+    let kind = if is_multicast {
+        KE_TRANSPORT_MULTICAST
     } else {
-        KE_TRANSPORT_UNICAST / &transport.zid.into_keyexpr()
-    }
+        KE_TRANSPORT_UNICAST
+    };
+    kind / &zid.into_keyexpr()
 }
 
 fn ke_link(link: &Link) -> OwnedKeyExpr {
@@ -196,7 +197,8 @@ pub(crate) fn init(session: WeakSession) {
         let session = session.clone();
         let own_zid = session.zid().into_keyexpr();
         move |event: TransportEvent| {
-            let key_expr = ke_prefix(&own_zid) / &ke_transport(&event.transport);
+            let key_expr = ke_prefix(&own_zid)
+                / &ke_transport(&event.transport.zid, event.transport.is_multicast);
             let key_expr = KeyExpr::from(key_expr);
             tracing::trace!(
                 "Publishing transport event: {:?} : {:?} on {}",
@@ -244,55 +246,47 @@ pub(crate) fn init(session: WeakSession) {
     let callback = Callback::from({
         let session = session.clone();
         let own_zid = session.zid().into_keyexpr();
+        // The event names the transport of the link. The transport calls this
+        // callback on a blocking thread of a zenoh runtime and waits for it, so
+        // the callback takes no lock of the transport manager.
         move |event: LinkEvent| {
-            // Find the transport to determine if it's multicast
-            let transport_zid = &event.link.zid;
-            let transport = session
-                .runtime()
-                .get_transports_blocking()
-                .into_iter()
-                .find(|t| t.zid == *transport_zid);
-
-            if let Some(transport) = transport {
-                let key_expr =
-                    ke_prefix(&own_zid) / &ke_transport(&transport) / &ke_link(&event.link);
-                let key_expr = KeyExpr::from(key_expr);
-                tracing::trace!(
-                    "Publishing link event: {:?} : {:?} on {}",
-                    &event.kind,
-                    &event.link,
-                    key_expr
-                );
-                let payload = match &event.kind {
-                    SampleKind::Put => {
-                        serde_json::to_vec(&LinkJson::from(event.link)).unwrap_or_default()
-                    }
-                    SampleKind::Delete => Vec::new(),
-                };
-                if let Err(e) = session.resolve_put(
-                    &key_expr,
-                    payload.into(),
-                    event.kind,
-                    Encoding::APPLICATION_JSON,
-                    CongestionControl::default(),
-                    Priority::default(),
-                    false,
-                    Locality::SessionLocal,
-                    #[cfg(feature = "unstable")]
-                    Reliability::default(),
-                    None,
-                    #[cfg(feature = "unstable")]
-                    None,
-                    None,
-                    #[cfg(feature = "unstable")]
-                    None,
-                ) {
-                    if e.downcast_ref::<SessionClosedError>().is_none() {
-                        tracing::error!("Unable to publish link event: {}", e);
-                    }
+            let key_expr = ke_prefix(&own_zid)
+                / &ke_transport(&event.link.zid, event.is_multicast)
+                / &ke_link(&event.link);
+            let key_expr = KeyExpr::from(key_expr);
+            tracing::trace!(
+                "Publishing link event: {:?} : {:?} on {}",
+                &event.kind,
+                &event.link,
+                key_expr
+            );
+            let payload = match &event.kind {
+                SampleKind::Put => {
+                    serde_json::to_vec(&LinkJson::from(event.link)).unwrap_or_default()
                 }
-            } else {
-                tracing::warn!("Unable to find transport for link event: {}", transport_zid);
+                SampleKind::Delete => Vec::new(),
+            };
+            if let Err(e) = session.resolve_put(
+                &key_expr,
+                payload.into(),
+                event.kind,
+                Encoding::APPLICATION_JSON,
+                CongestionControl::default(),
+                Priority::default(),
+                false,
+                Locality::SessionLocal,
+                #[cfg(feature = "unstable")]
+                Reliability::default(),
+                None,
+                #[cfg(feature = "unstable")]
+                None,
+                None,
+                #[cfg(feature = "unstable")]
+                None,
+            ) {
+                if e.downcast_ref::<SessionClosedError>().is_none() {
+                    tracing::error!("Unable to publish link event: {}", e);
+                }
             }
         }
     });
@@ -330,7 +324,7 @@ pub(crate) fn on_admin_query(
     query: Query,
 ) {
     for transport in session.runtime().get_transports() {
-        let ke_transport = ke_transport(&transport);
+        let ke_transport = ke_transport(&transport.zid, transport.is_multicast);
         let transport_json = TransportJson::from(transport.clone());
         reply(
             match_prefix,

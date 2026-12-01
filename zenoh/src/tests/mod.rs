@@ -13,6 +13,8 @@
 //
 
 mod interceptor_cache;
+#[cfg(all(feature = "unstable", feature = "internal", feature = "test"))]
+mod link_event_admin;
 mod link_weights;
 mod liveliness_query;
 
