@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
+use tokio::sync::Mutex as AsyncMutex;
 #[cfg(feature = "transport_compression")]
 use zenoh_config::CompressionUnicastConf;
 use zenoh_config::{Config, LinkTxConf, QoSUnicastConf, TransportUnicastConf};
@@ -40,7 +40,7 @@ use crate::unicast::establishment::ext::auth::Auth;
 #[cfg(feature = "transport_multilink")]
 use crate::unicast::establishment::ext::multilink::MultiLink;
 use crate::{
-    common::transport_map::{TransportMap, TransportMapReader},
+    common::transport_map::{TransportMap, TransportMapGuard},
     unicast::{
         lowlatency::transport::TransportUnicastLowlatency,
         transport_unicast_inner::{InitTransportError, TransportUnicastTrait},
@@ -101,16 +101,17 @@ impl From<&EndPoint> for LinkKey {
 }
 
 type UnicastTransportMap = TransportMap<ZenohIdProto, Arc<dyn TransportUnicastTrait>>;
+type UnicastTransportMapGuard<'a> =
+    TransportMapGuard<'a, ZenohIdProto, Arc<dyn TransportUnicastTrait>>;
 
 pub struct TransportManagerStateUnicast {
     // Incoming uninitialized transports
     pub(super) incoming: Arc<AtomicUsize>,
     // Established listeners
     pub(super) link_managers: Arc<AsyncMutex<HashMap<LinkKey, LinkManagerUnicast>>>,
-    // Established transports. A handshake holds the async lock across its awaits.
-    pub(super) transports: Arc<AsyncMutex<UnicastTransportMap>>,
-    // Reads the established transports without the async lock
-    pub(super) transports_reader: TransportMapReader<ZenohIdProto, Arc<dyn TransportUnicastTrait>>,
+    // Established transports. A handshake holds the right to change the map across
+    // its awaits.
+    pub(super) transports: UnicastTransportMap,
     // Set by `close_unicast` under the lock of `transports`, when it takes the
     // transports out of the map: from then on no transport joins the map.
     pub(super) closed: Arc<AtomicBool>,
@@ -309,12 +310,10 @@ impl TransportManagerBuilderUnicast {
             is_compression: self.is_compression,
         };
 
-        let transports = UnicastTransportMap::new();
         let state = TransportManagerStateUnicast {
             incoming: Arc::new(AtomicUsize::new(0)),
             link_managers: Arc::new(AsyncMutex::new(HashMap::new())),
-            transports_reader: transports.reader(),
-            transports: Arc::new(AsyncMutex::new(transports)),
+            transports: UnicastTransportMap::new(),
             closed: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "transport_multilink")]
             multilink: Arc::new(MultiLink::make(prng, config.max_links > 1)?),
@@ -380,7 +379,7 @@ impl TransportManager {
         // A handshake in progress can end while the transports below close one by
         // one. The mark, set under the lock of the map, makes it fail.
         let mut tu_guard = {
-            let mut transports = zasynclock!(self.state.unicast.transports);
+            let mut transports = self.state.unicast.transports.lock().await;
             self.state.unicast.closed.store(true, SeqCst);
             transports
                 .take()
@@ -614,7 +613,7 @@ impl TransportManager {
         link: LinkUnicastWithOpenAck,
         other_initial_sn: TransportSn,
         other_lease: Duration,
-        mut guard: AsyncMutexGuard<'_, UnicastTransportMap>,
+        mut guard: UnicastTransportMapGuard<'_>,
     ) -> InitTransportResult {
         macro_rules! link_error {
             ($s:expr, $reason:expr) => {
@@ -817,7 +816,7 @@ impl TransportManager {
     ) -> ZResult<TransportUnicast> {
         // First verify that the manager is open and if the transport already exists
         let init_result = 'init: {
-            let guard = zasynclock!(self.state.unicast.transports);
+            let guard = self.state.unicast.transports.lock().await;
             if self.state.unicast.closed.load(SeqCst) {
                 drop(guard);
                 let e = zerror!(
@@ -938,7 +937,11 @@ impl TransportManager {
     /// Waits for each handshake in progress, so the result has the transport that
     /// such a handshake makes.
     pub async fn get_transport_unicast(&self, peer: &ZenohIdProto) -> Option<TransportUnicast> {
-        zasynclock!(self.state.unicast.transports)
+        self.state
+            .unicast
+            .transports
+            .lock()
+            .await
             .get(peer)
             .map(|t| TransportUnicast(Arc::downgrade(&t)))
     }
@@ -946,7 +949,11 @@ impl TransportManager {
     /// Waits for each handshake in progress, so the result has the transport that
     /// such a handshake makes.
     pub async fn get_transports_unicast(&self) -> Vec<TransportUnicast> {
-        zasynclock!(self.state.unicast.transports)
+        self.state
+            .unicast
+            .transports
+            .lock()
+            .await
             .values()
             .iter()
             .map(|t| TransportUnicast(Arc::downgrade(t)))
@@ -960,8 +967,8 @@ impl TransportManager {
     pub fn get_transports_unicast_without_wait(&self) -> Vec<TransportUnicast> {
         self.state
             .unicast
-            .transports_reader
-            .values()
+            .transports
+            .values_without_wait()
             .iter()
             .map(|t| TransportUnicast(Arc::downgrade(t)))
             .collect()
@@ -971,11 +978,15 @@ impl TransportManager {
     /// drops. A test takes it to make each task that needs the map wait.
     #[cfg(feature = "test")]
     pub async fn hold_transports_unicast_lock(&self) -> impl Drop + Send {
-        self.state.unicast.transports.clone().lock_owned().await
+        self.state.unicast.transports.lock_owned().await
     }
 
     pub(super) async fn del_transport_unicast(&self, peer: &ZenohIdProto) -> ZResult<()> {
-        zasynclock!(self.state.unicast.transports)
+        self.state
+            .unicast
+            .transports
+            .lock()
+            .await
             .remove(peer)
             .ok_or_else(|| {
                 let e = zerror!("Can not delete the transport of peer: {}", peer);

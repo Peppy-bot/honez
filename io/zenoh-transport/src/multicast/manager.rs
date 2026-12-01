@@ -26,7 +26,7 @@ use zenoh_protocol::{
 use zenoh_result::{bail, zerror, ZResult};
 
 use crate::{
-    common::transport_map::{TransportMap, TransportMapReader},
+    common::transport_map::TransportMap,
     multicast::{transport::TransportMulticastInner, TransportMulticast},
     TransportManager,
 };
@@ -70,10 +70,9 @@ impl fmt::Debug for TransportManagerBuilderMulticast {
 pub struct TransportManagerStateMulticast {
     // Established listeners
     pub(crate) link_managers: Arc<Mutex<HashMap<LinkKind, LinkManagerMulticast>>>,
-    // Established transports. A task can hold the async lock across its awaits.
-    pub(crate) transports: Arc<Mutex<TransportMap<Locator, Arc<TransportMulticastInner>>>>,
-    // Reads the established transports without the async lock
-    pub(crate) transports_reader: TransportMapReader<Locator, Arc<TransportMulticastInner>>,
+    // Established transports. A task can hold the right to change the map across its
+    // awaits.
+    pub(crate) transports: TransportMap<Locator, Arc<TransportMulticastInner>>,
 }
 
 impl fmt::Debug for TransportManagerStateMulticast {
@@ -160,11 +159,9 @@ impl TransportManagerBuilderMulticast {
             is_compression: self.is_compression,
         };
 
-        let transports = TransportMap::new();
         let state = TransportManagerStateMulticast {
             link_managers: Arc::new(Mutex::new(HashMap::new())),
-            transports_reader: transports.reader(),
-            transports: Arc::new(Mutex::new(transports)),
+            transports: TransportMap::new(),
         };
 
         let params = TransportManagerParamsMulticast { config, state };
@@ -201,7 +198,7 @@ impl TransportManager {
         tracing::trace!("TransportManagerMulticast::clear()");
 
         zasynclock!(self.state.multicast.link_managers).clear();
-        let mut guard = zasynclock!(self.state.multicast.transports);
+        let mut guard = self.state.multicast.transports.lock().await;
         let transports = guard.take();
         // drop guard: mutex is acquired down the tm.close callstack
         drop(guard);
@@ -298,7 +295,11 @@ impl TransportManager {
     }
 
     pub async fn get_transport_multicast(&self, zid: &ZenohIdProto) -> Option<TransportMulticast> {
-        zasynclock!(self.state.multicast.transports)
+        self.state
+            .multicast
+            .transports
+            .lock()
+            .await
             .values()
             .iter()
             .find(|t| t.get_peers().iter().any(|p| p.zid == *zid))
@@ -307,7 +308,11 @@ impl TransportManager {
 
     /// Waits for the lock of the map, which a task can hold across its awaits.
     pub async fn get_transports_multicast(&self) -> Vec<TransportMulticast> {
-        zasynclock!(self.state.multicast.transports)
+        self.state
+            .multicast
+            .transports
+            .lock()
+            .await
             .values()
             .iter()
             .map(|t| t.into())
@@ -320,15 +325,15 @@ impl TransportManager {
     pub fn get_transports_multicast_without_wait(&self) -> Vec<TransportMulticast> {
         self.state
             .multicast
-            .transports_reader
-            .values()
+            .transports
+            .values_without_wait()
             .iter()
             .map(|t| t.into())
             .collect()
     }
 
     pub(super) async fn del_transport_multicast(&self, locator: &Locator) -> ZResult<()> {
-        let mut guard = zasynclock!(self.state.multicast.transports);
+        let mut guard = self.state.multicast.transports.lock().await;
         let res = guard.remove(locator);
         let link_kind = LinkKind::try_from(locator)?;
 
@@ -355,7 +360,7 @@ impl TransportManager {
     pub async fn del_listener_multicast(&self, endpoint: &EndPoint) -> ZResult<()> {
         let locator = endpoint.to_locator();
 
-        let mut guard = zasynclock!(self.state.multicast.transports);
+        let mut guard = self.state.multicast.transports.lock().await;
         let res = guard.remove(&locator);
         let link_kind = LinkKind::try_from(&locator)?;
 
@@ -371,7 +376,11 @@ impl TransportManager {
     }
 
     pub async fn get_listeners_multicast(&self) -> Vec<EndPoint> {
-        zasynclock!(self.state.multicast.transports)
+        self.state
+            .multicast
+            .transports
+            .lock()
+            .await
             .values()
             .iter()
             .map(|t| t.locator.clone().into())
@@ -379,7 +388,11 @@ impl TransportManager {
     }
 
     pub async fn get_locators_multicast(&self) -> Vec<Locator> {
-        zasynclock!(self.state.multicast.transports)
+        self.state
+            .multicast
+            .transports
+            .lock()
+            .await
             .values()
             .iter()
             .map(|t| t.locator.clone())

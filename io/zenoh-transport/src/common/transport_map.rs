@@ -14,13 +14,13 @@
 
 //! The map of the transports of a manager.
 //!
-//! The manager keeps a [`TransportMap`] under an async lock, which a task of the
-//! manager can hold across its awaits: a unicast handshake holds it so that it makes
-//! at most one transport for each peer. A reader that runs on a thread of a zenoh
-//! runtime (a callback, or a sync function of the API) must not wait for that lock:
-//! when the threads of the runtime wait for it, the task that holds it cannot
-//! continue. So the entries of the map are under a sync lock that no one holds
-//! across an await, and a [`TransportMapReader`] reads them without the async lock.
+//! A task of the manager that changes the map holds an async lock, and can hold it
+//! across its awaits: a unicast handshake holds it so that it makes at most one
+//! transport for each peer. A reader that runs on a thread of a zenoh runtime (a
+//! callback, or a sync function of the API) must not wait for that lock: when the
+//! threads of the runtime wait for it, the task that holds it cannot continue. So
+//! the entries of the map are under a sync lock that no one holds across an await,
+//! and [`TransportMap::values_without_wait`] reads them without the async lock.
 
 use std::{
     collections::HashMap,
@@ -28,32 +28,49 @@ use std::{
     sync::{Arc, RwLock},
 };
 
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 use zenoh_core::{zread, zwrite};
 
 pub(crate) struct TransportMap<K, V> {
-    entries: Arc<RwLock<HashMap<K, V>>>,
+    changes: Arc<AsyncMutex<()>>,
+    entries: RwLock<HashMap<K, V>>,
 }
 
-/// Reads the entries of a [`TransportMap`] without its async lock. It does not see
-/// a transport that a handshake in progress is making.
-#[derive(Clone)]
-pub(crate) struct TransportMapReader<K, V> {
-    entries: Arc<RwLock<HashMap<K, V>>>,
+/// The right to change a [`TransportMap`], until it drops.
+pub(crate) struct TransportMapGuard<'a, K, V> {
+    _changes: AsyncMutexGuard<'a, ()>,
+    entries: &'a RwLock<HashMap<K, V>>,
 }
 
 impl<K: Eq + Hash, V: Clone> TransportMap<K, V> {
     pub(crate) fn new() -> Self {
         Self {
-            entries: Arc::new(RwLock::new(HashMap::new())),
+            changes: Arc::new(AsyncMutex::new(())),
+            entries: RwLock::new(HashMap::new()),
         }
     }
 
-    pub(crate) fn reader(&self) -> TransportMapReader<K, V> {
-        TransportMapReader {
-            entries: self.entries.clone(),
+    /// Waits until no other task changes the map.
+    pub(crate) async fn lock(&self) -> TransportMapGuard<'_, K, V> {
+        TransportMapGuard {
+            _changes: self.changes.lock().await,
+            entries: &self.entries,
         }
     }
 
+    /// Holds the right to change the map until the returned guard drops.
+    #[cfg(feature = "test")]
+    pub(crate) async fn lock_owned(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.changes.clone().lock_owned().await
+    }
+
+    /// The entries of the map, read without a wait for a task that changes it.
+    pub(crate) fn values_without_wait(&self) -> Vec<V> {
+        zread!(self.entries).values().cloned().collect()
+    }
+}
+
+impl<K: Eq + Hash, V: Clone> TransportMapGuard<'_, K, V> {
     pub(crate) fn get(&self, key: &K) -> Option<V> {
         zread!(self.entries).get(key).cloned()
     }
@@ -84,39 +101,28 @@ impl<K: Eq + Hash, V: Clone> TransportMap<K, V> {
     }
 }
 
-impl<K: Eq + Hash, V: Clone> TransportMapReader<K, V> {
-    pub(crate) fn values(&self) -> Vec<V> {
-        zread!(self.entries).values().cloned().collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use tokio::sync::Mutex as AsyncMutex;
-
     use super::TransportMap;
 
-    #[test]
-    fn a_reader_reads_the_entries_while_the_async_lock_of_the_map_is_held() {
-        let map = Arc::new(AsyncMutex::new(TransportMap::new()));
-        let reader = map.try_lock().unwrap().reader();
+    #[tokio::test]
+    async fn a_read_without_wait_returns_while_a_task_changes_the_map() {
+        let map = TransportMap::new();
 
-        let mut held = map.try_lock().unwrap();
+        let mut held = map.lock().await;
         held.insert(1, "first");
         held.insert(2, "second");
-        let mut values = reader.values();
+        let mut values = map.values_without_wait();
         values.sort();
         assert_eq!(values, vec!["first", "second"]);
 
         assert_eq!(held.remove(&1), Some("first"));
-        assert_eq!(reader.values(), vec!["second"]);
+        assert_eq!(map.values_without_wait(), vec!["second"]);
 
         assert_eq!(
             held.take().into_values().collect::<Vec<_>>(),
             vec!["second"]
         );
-        assert!(reader.values().is_empty());
+        assert!(map.values_without_wait().is_empty());
     }
 }

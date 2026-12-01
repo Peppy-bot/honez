@@ -99,7 +99,7 @@ pub(crate) async fn open_link(
     ti.start_tx()?;
 
     // Store the active transport
-    let mut w_guard = zasynclock!(manager.state.multicast.transports);
+    let mut w_guard = manager.state.multicast.transports.lock().await;
     if w_guard.get(&locator).is_some() {
         bail!("A Multicast transport on {} already exist!", locator);
     }
@@ -113,14 +113,26 @@ pub(crate) async fn open_link(
     let callback = match manager.config.handler.new_multicast(transport.clone()) {
         Ok(c) => c,
         Err(e) => {
-            zasynclock!(manager.state.multicast.transports).remove(&locator);
+            manager
+                .state
+                .multicast
+                .transports
+                .lock()
+                .await
+                .remove(&locator);
             let _ = ti.stop_tx();
             return Err(e);
         }
     };
     ti.set_callback(callback);
     if let Err(e) = ti.start_rx() {
-        zasynclock!(manager.state.multicast.transports).remove(&locator);
+        manager
+            .state
+            .multicast
+            .transports
+            .lock()
+            .await
+            .remove(&locator);
         let _ = ti.stop_rx();
         return Err(e);
     }
