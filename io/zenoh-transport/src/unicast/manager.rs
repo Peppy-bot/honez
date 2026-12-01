@@ -15,7 +15,7 @@ use std::{
     collections::HashMap,
     fmt,
     sync::{
-        atomic::{AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
         Arc,
     },
     time::Duration,
@@ -106,6 +106,9 @@ pub struct TransportManagerStateUnicast {
     pub(super) link_managers: Arc<AsyncMutex<HashMap<LinkKey, LinkManagerUnicast>>>,
     // Established transports
     pub(super) transports: Arc<AsyncMutex<HashMap<ZenohIdProto, Arc<dyn TransportUnicastTrait>>>>,
+    // Set by `close_unicast` under the lock of `transports`, when it takes the
+    // transports out of the map: from then on no transport joins the map.
+    pub(super) closed: Arc<AtomicBool>,
     // Multilink
     #[cfg(feature = "transport_multilink")]
     pub(super) multilink: Arc<MultiLink>,
@@ -305,6 +308,7 @@ impl TransportManagerBuilderUnicast {
             incoming: Arc::new(AtomicUsize::new(0)),
             link_managers: Arc::new(AsyncMutex::new(HashMap::new())),
             transports: Arc::new(AsyncMutex::new(HashMap::new())),
+            closed: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "transport_multilink")]
             multilink: Arc::new(MultiLink::make(prng, config.max_links > 1)?),
             #[cfg(feature = "transport_auth")]
@@ -366,10 +370,16 @@ impl TransportManager {
             }
         }
 
-        let mut tu_guard = zasynclock!(self.state.unicast.transports)
-            .drain()
-            .map(|(_, v)| v)
-            .collect::<Vec<Arc<dyn TransportUnicastTrait>>>();
+        // A handshake in progress can end while the transports below close one by
+        // one. The mark, set under the lock of the map, makes it fail.
+        let mut tu_guard = {
+            let mut transports = zasynclock!(self.state.unicast.transports);
+            self.state.unicast.closed.store(true, SeqCst);
+            transports
+                .drain()
+                .map(|(_, v)| v)
+                .collect::<Vec<Arc<dyn TransportUnicastTrait>>>()
+        };
         for tu in tu_guard.drain(..) {
             let _ = tu.close(close::reason::GENERIC).await;
         }
@@ -798,9 +808,23 @@ impl TransportManager {
         other_initial_sn: TransportSn,
         other_lease: Duration,
     ) -> ZResult<TransportUnicast> {
-        // First verify if the transport already exists
-        let init_result = {
+        // First verify that the manager is open and if the transport already exists
+        let init_result = 'init: {
             let guard = zasynclock!(self.state.unicast.transports);
+            if self.state.unicast.closed.load(SeqCst) {
+                drop(guard);
+                let e = zerror!(
+                    "Can not add a transport with peer {}: the transport manager is closed",
+                    config.zid
+                );
+                let (l, asl) = link.fail();
+                break 'init Err(InitTransportError::Link(Box::new((
+                    e.into(),
+                    l,
+                    asl,
+                    close::reason::GENERIC,
+                ))));
+            }
             match guard.get(&config.zid) {
                 Some(transport) => {
                     let transport = transport.clone();
