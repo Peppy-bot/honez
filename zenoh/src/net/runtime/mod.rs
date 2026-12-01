@@ -59,7 +59,6 @@ use zenoh_protocol::{
     network::NetworkMessageMut,
 };
 use zenoh_result::{bail, ZResult};
-use zenoh_runtime::ZRuntime;
 #[cfg(feature = "shared-memory")]
 use zenoh_shm::api::{
     client_storage::ShmClientStorage,
@@ -222,8 +221,6 @@ pub trait IRuntime: Send + Sync {
 
     fn get_transports(&self) -> Box<dyn Iterator<Item = Transport> + Send + Sync>;
 
-    fn get_transports_blocking(&self) -> Vec<Transport>;
-
     fn get_links(
         &self,
         transport: Option<&Transport>,
@@ -325,8 +322,8 @@ impl IRuntime for RuntimeState {
 
     fn get_zids(&self, whatami: WhatAmI) -> Box<dyn Iterator<Item = ZenohId> + Send + Sync> {
         Box::new(
-            zenoh_runtime::ZRuntime::Application
-                .block_in_place(self.manager().get_transports_unicast())
+            self.manager()
+                .get_transports_unicast_without_wait()
                 .into_iter()
                 .filter_map(move |s| {
                     s.get_whatami()
@@ -342,35 +339,21 @@ impl IRuntime for RuntimeState {
     }
 
     fn get_transports(&self) -> Box<dyn Iterator<Item = Transport> + Send + Sync> {
-        let unicast_transports = zenoh_runtime::ZRuntime::Net
-            .block_in_place(self.manager.get_transports_unicast())
+        let unicast_transports = self
+            .manager
+            .get_transports_unicast_without_wait()
             .into_iter()
             .filter_map(|t| t.get_peer().ok())
             .map(|ref peer| Transport::new(peer, false));
 
-        let multicast_transports = zenoh_runtime::ZRuntime::Net
-            .block_in_place(self.manager.get_transports_multicast())
+        let multicast_transports = self
+            .manager
+            .get_transports_multicast_without_wait()
             .into_iter()
             .flat_map(|t| t.get_peers().ok().unwrap_or_default())
             .map(|ref peer| Transport::new(peer, true));
 
         Box::new(unicast_transports.chain(multicast_transports))
-    }
-
-    fn get_transports_blocking(&self) -> Vec<Transport> {
-        self.manager
-            .get_transports_unicast_blocking()
-            .into_iter()
-            .filter_map(|t| t.get_peer().ok())
-            .map(|peer| Transport::new(&peer, false))
-            .chain(
-                self.manager
-                    .get_transports_multicast_blocking()
-                    .into_iter()
-                    .flat_map(|t| t.get_peers().ok().unwrap_or_default())
-                    .map(|peer| Transport::new(&peer, true)),
-            )
-            .collect()
     }
 
     fn get_links(
@@ -545,16 +528,16 @@ impl RuntimeState {
     }
 
     fn get_transports_unicast_peers(&self) -> Vec<TransportPeer> {
-        zenoh_runtime::ZRuntime::Net
-            .block_in_place(self.manager.get_transports_unicast())
+        self.manager
+            .get_transports_unicast_without_wait()
             .into_iter()
             .filter_map(|t| t.get_peer().ok())
             .collect::<Vec<_>>()
     }
 
     fn get_transports_multicast_peers(&self) -> Vec<Vec<TransportPeer>> {
-        zenoh_runtime::ZRuntime::Net
-            .block_in_place(self.manager.get_transports_multicast())
+        self.manager
+            .get_transports_multicast_without_wait()
             .into_iter()
             .filter_map(|t| t.get_peers().ok())
             .collect::<Vec<_>>()
@@ -1087,56 +1070,53 @@ impl TransportEventHandler for RuntimeTransportEventHandler {
                     runtime: &Runtime,
                     new_peer: &TransportPeer,
                 ) -> usize {
-                    ZRuntime::Application.block_in_place(async {
-                        runtime
-                            .manager()
-                            .get_transports_unicast()
-                            .await
-                            .iter()
-                            .filter(|transport| {
-                                let Ok(peer) = transport.get_peer() else {
-                                    tracing::error!(
-                                        "Could not get transport peer \
+                    runtime
+                        .manager()
+                        .get_transports_unicast_without_wait()
+                        .iter()
+                        .filter(|transport| {
+                            let Ok(peer) = transport.get_peer() else {
+                                tracing::error!(
+                                    "Could not get transport peer \
                                         while computing north-bound transport count. \
                                         Will ignore this transport"
-                                    );
-                                    return false;
-                                };
+                                );
+                                return false;
+                            };
 
-                                let Ok(remote_bound) = transport.get_bound() else {
-                                    tracing::error!(
-                                        "Could not get transport remote bound \
+                            let Ok(remote_bound) = transport.get_bound() else {
+                                tracing::error!(
+                                    "Could not get transport remote bound \
                                         while computing north-bound transport count. \
                                         Will ignore this transport"
-                                    );
-                                    return false;
-                                };
+                                );
+                                return false;
+                            };
 
-                                if &peer == new_peer {
-                                    return false;
-                                }
+                            if &peer == new_peer {
+                                return false;
+                            }
 
-                                // NOTE(regions): compute bound instead of querying the router as
-                                // the corresponding transport face might not exist yet
-                                let Ok((region, _)) = region::compute_region_of(
-                                    &peer,
-                                    &runtime.config().lock(),
-                                    remote_bound.as_ref(),
-                                ) else {
-                                    tracing::error!(
-                                        zid = %peer.zid.short(),
-                                        wai = %peer.whatami,
-                                        "Could not get transport peer region \
-                                        while computing north-bound transport count. \
-                                        Will ignore this transport"
-                                    );
-                                    return false;
-                                };
+                            // NOTE(regions): compute bound instead of querying the router as
+                            // the corresponding transport face might not exist yet
+                            let Ok((region, _)) = region::compute_region_of(
+                                &peer,
+                                &runtime.config().lock(),
+                                remote_bound.as_ref(),
+                            ) else {
+                                tracing::error!(
+                                    zid = %peer.zid.short(),
+                                    wai = %peer.whatami,
+                                    "Could not get transport peer region \
+                                    while computing north-bound transport count. \
+                                    Will ignore this transport"
+                                );
+                                return false;
+                            };
 
-                                region.bound().is_north()
-                            })
-                            .count()
-                    })
+                            region.bound().is_north()
+                        })
+                        .count()
                 }
 
                 if region.bound().is_north()

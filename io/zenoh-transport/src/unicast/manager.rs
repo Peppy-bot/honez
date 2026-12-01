@@ -15,13 +15,13 @@ use std::{
     collections::HashMap,
     fmt,
     sync::{
-        atomic::{AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
         Arc,
     },
     time::Duration,
 };
 
-use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
+use tokio::sync::Mutex as AsyncMutex;
 #[cfg(feature = "transport_compression")]
 use zenoh_config::CompressionUnicastConf;
 use zenoh_config::{Config, LinkTxConf, QoSUnicastConf, TransportUnicastConf};
@@ -40,6 +40,7 @@ use crate::unicast::establishment::ext::auth::Auth;
 #[cfg(feature = "transport_multilink")]
 use crate::unicast::establishment::ext::multilink::MultiLink;
 use crate::{
+    common::transport_map::{TransportMap, TransportMapGuard},
     unicast::{
         lowlatency::transport::TransportUnicastLowlatency,
         transport_unicast_inner::{InitTransportError, TransportUnicastTrait},
@@ -99,13 +100,21 @@ impl From<&EndPoint> for LinkKey {
     }
 }
 
+type UnicastTransportMap = TransportMap<ZenohIdProto, Arc<dyn TransportUnicastTrait>>;
+type UnicastTransportMapGuard<'a> =
+    TransportMapGuard<'a, ZenohIdProto, Arc<dyn TransportUnicastTrait>>;
+
 pub struct TransportManagerStateUnicast {
     // Incoming uninitialized transports
     pub(super) incoming: Arc<AtomicUsize>,
     // Established listeners
     pub(super) link_managers: Arc<AsyncMutex<HashMap<LinkKey, LinkManagerUnicast>>>,
-    // Established transports
-    pub(super) transports: Arc<AsyncMutex<HashMap<ZenohIdProto, Arc<dyn TransportUnicastTrait>>>>,
+    // Established transports. A handshake holds the right to change the map across
+    // its awaits.
+    pub(super) transports: UnicastTransportMap,
+    // Set by `close_unicast` under the lock of `transports`, when it takes the
+    // transports out of the map: from then on no transport joins the map.
+    pub(super) closed: Arc<AtomicBool>,
     // Multilink
     #[cfg(feature = "transport_multilink")]
     pub(super) multilink: Arc<MultiLink>,
@@ -304,7 +313,8 @@ impl TransportManagerBuilderUnicast {
         let state = TransportManagerStateUnicast {
             incoming: Arc::new(AtomicUsize::new(0)),
             link_managers: Arc::new(AsyncMutex::new(HashMap::new())),
-            transports: Arc::new(AsyncMutex::new(HashMap::new())),
+            transports: UnicastTransportMap::new(),
+            closed: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "transport_multilink")]
             multilink: Arc::new(MultiLink::make(prng, config.max_links > 1)?),
             #[cfg(feature = "transport_auth")]
@@ -366,10 +376,16 @@ impl TransportManager {
             }
         }
 
-        let mut tu_guard = zasynclock!(self.state.unicast.transports)
-            .drain()
-            .map(|(_, v)| v)
-            .collect::<Vec<Arc<dyn TransportUnicastTrait>>>();
+        // A handshake in progress can end while the transports below close one by
+        // one. The mark, set under the lock of the map, makes it fail.
+        let mut tu_guard = {
+            let mut transports = self.state.unicast.transports.lock().await;
+            self.state.unicast.closed.store(true, SeqCst);
+            transports
+                .take()
+                .into_values()
+                .collect::<Vec<Arc<dyn TransportUnicastTrait>>>()
+        };
         for tu in tu_guard.drain(..) {
             let _ = tu.close(close::reason::GENERIC).await;
         }
@@ -597,7 +613,7 @@ impl TransportManager {
         link: LinkUnicastWithOpenAck,
         other_initial_sn: TransportSn,
         other_lease: Duration,
-        mut guard: AsyncMutexGuard<'_, HashMap<ZenohIdProto, Arc<dyn TransportUnicastTrait>>>,
+        mut guard: UnicastTransportMapGuard<'_>,
     ) -> InitTransportResult {
         macro_rules! link_error {
             ($s:expr, $reason:expr) => {
@@ -798,12 +814,25 @@ impl TransportManager {
         other_initial_sn: TransportSn,
         other_lease: Duration,
     ) -> ZResult<TransportUnicast> {
-        // First verify if the transport already exists
-        let init_result = {
-            let guard = zasynclock!(self.state.unicast.transports);
+        // First verify that the manager is open and if the transport already exists
+        let init_result = 'init: {
+            let guard = self.state.unicast.transports.lock().await;
+            if self.state.unicast.closed.load(SeqCst) {
+                drop(guard);
+                let e = zerror!(
+                    "Can not add a transport with peer {}: the transport manager is closed",
+                    config.zid
+                );
+                let (l, asl) = link.fail();
+                break 'init Err(InitTransportError::Link(Box::new((
+                    e.into(),
+                    l,
+                    asl,
+                    close::reason::GENERIC,
+                ))));
+            }
             match guard.get(&config.zid) {
                 Some(transport) => {
-                    let transport = transport.clone();
                     drop(guard);
                     self.init_existing_transport_unicast(
                         config,
@@ -905,31 +934,59 @@ impl TransportManager {
         .map_err(|e| zerror!("{e}"))?
     }
 
+    /// Waits for each handshake in progress, so the result has the transport that
+    /// such a handshake makes.
     pub async fn get_transport_unicast(&self, peer: &ZenohIdProto) -> Option<TransportUnicast> {
-        zasynclock!(self.state.unicast.transports)
-            .get(peer)
-            .map(|t| TransportUnicast(Arc::downgrade(t)))
-    }
-
-    pub async fn get_transports_unicast(&self) -> Vec<TransportUnicast> {
-        zasynclock!(self.state.unicast.transports)
-            .values()
-            .map(|t| TransportUnicast(Arc::downgrade(t)))
-            .collect()
-    }
-
-    pub fn get_transports_unicast_blocking(&self) -> Vec<TransportUnicast> {
         self.state
             .unicast
             .transports
-            .blocking_lock()
+            .lock()
+            .await
+            .get(peer)
+            .map(|t| TransportUnicast(Arc::downgrade(&t)))
+    }
+
+    /// Waits for each handshake in progress, so the result has the transport that
+    /// such a handshake makes.
+    pub async fn get_transports_unicast(&self) -> Vec<TransportUnicast> {
+        self.state
+            .unicast
+            .transports
+            .lock()
+            .await
             .values()
+            .iter()
             .map(|t| TransportUnicast(Arc::downgrade(t)))
             .collect()
     }
 
+    /// The established unicast transports, read without a wait: a handshake holds
+    /// the lock of the map across its awaits, and a callback or a sync function on
+    /// a thread of a zenoh runtime must not wait for it. The result does not have
+    /// the transport that a handshake in progress makes.
+    pub fn get_transports_unicast_without_wait(&self) -> Vec<TransportUnicast> {
+        self.state
+            .unicast
+            .transports
+            .values_without_wait()
+            .iter()
+            .map(|t| TransportUnicast(Arc::downgrade(t)))
+            .collect()
+    }
+
+    /// Holds the lock of the map of the unicast transports until the returned guard
+    /// drops. A test takes it to make each task that needs the map wait.
+    #[cfg(feature = "test")]
+    pub async fn hold_transports_unicast_lock(&self) -> impl Drop + Send {
+        self.state.unicast.transports.lock_owned().await
+    }
+
     pub(super) async fn del_transport_unicast(&self, peer: &ZenohIdProto) -> ZResult<()> {
-        zasynclock!(self.state.unicast.transports)
+        self.state
+            .unicast
+            .transports
+            .lock()
+            .await
             .remove(peer)
             .ok_or_else(|| {
                 let e = zerror!("Can not delete the transport of peer: {}", peer);

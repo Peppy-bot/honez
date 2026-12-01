@@ -22,7 +22,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, RwLock as AsyncRwLock};
 use zenoh_core::{zasynclock, zcondfeat, zread, zwrite};
 use zenoh_link::Link;
 use zenoh_protocol::{
@@ -96,6 +96,10 @@ pub(crate) struct TransportUnicastUniversal {
     pub(super) callback: Arc<ClosableCallback>,
     // Mutex for notification
     pub(super) status: Arc<AsyncMutex<TransportStatus>>,
+    // A `del_link` holds a read guard from the time it takes a link out of `links`
+    // until that link is closed, because the tasks of the link run until then.
+    // `delete` takes the write guard before it calls `closed`.
+    pub(super) links_in_close: Arc<AsyncRwLock<()>>,
     // Transport statistics
     #[cfg(feature = "stats")]
     pub(super) stats: zenoh_stats::TransportStats,
@@ -139,6 +143,7 @@ impl TransportUnicastUniversal {
             links: Arc::new(RwLock::new(TransportLinks::default())),
             callback: Arc::new(ClosableCallback::new()),
             status: Arc::new(AsyncMutex::new(TransportStatus::Uninitialized)),
+            links_in_close: Arc::new(AsyncRwLock::new(())),
             #[cfg(feature = "stats")]
             stats,
             #[cfg(feature = "shared-memory")]
@@ -169,6 +174,10 @@ impl TransportUnicastUniversal {
         for l in links.drain(..) {
             let _ = l.close().await;
         }
+        // A `del_link` can have taken a link out of `links` before, and the tasks of
+        // that link run until it closes the link: no message may reach the callback
+        // after `closed`.
+        drop(self.links_in_close.write().await);
 
         // Notify the callback that we have closed the transport
         if let Some(cb) = callback {
@@ -183,6 +192,7 @@ impl TransportUnicastUniversal {
     }
 
     pub(crate) async fn del_link(&self, link: Link) -> ZResult<()> {
+        let link_in_close = self.links_in_close.read().await;
         // Try to remove the link
         let Some((is_last, stl, associated_link)) = zwrite!(self.links).remove_link(&link) else {
             bail!(
@@ -216,6 +226,7 @@ impl TransportUnicastUniversal {
             }
         };
         let (close_stl_res, close_asl_res) = tokio::join!(stl.close(), close_asl);
+        drop(link_in_close);
 
         if is_last {
             self.delete().await?;

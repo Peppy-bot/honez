@@ -2405,12 +2405,18 @@ impl Session {
 
         // Send history if requested
         if history {
-            for link in self.runtime().get_links(transport.as_ref()) {
-                let event = LinkEvent {
-                    kind: SampleKind::Put,
-                    link,
-                };
-                listener_state.callback.call(event);
+            let transports: Vec<Transport> = match transport {
+                Some(transport) => vec![transport],
+                None => self.runtime().get_transports().collect(),
+            };
+            for transport in transports {
+                for link in self.runtime().get_links(Some(&transport)) {
+                    listener_state.callback.call(LinkEvent {
+                        kind: SampleKind::Put,
+                        link,
+                        is_multicast: transport.is_multicast,
+                    });
+                }
             }
         }
 
@@ -2447,6 +2453,7 @@ impl Session {
         let event = LinkEvent {
             kind,
             link: Link::new(transport_zid.into(), link, is_qos),
+            is_multicast,
         };
 
         // Call all registered callbacks, filtering by transport if specified

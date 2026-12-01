@@ -18,3 +18,4 @@ pub(crate) mod priority;
 pub(crate) mod seq_num;
 #[cfg(feature = "shared-memory")]
 pub mod shm;
+pub(crate) mod transport_map;

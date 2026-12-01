@@ -531,6 +531,8 @@ impl CallbackParameter for TransportEvent {
 pub struct LinkEvent {
     pub(crate) kind: SampleKind, // Put = added, Delete = removed
     pub(crate) link: Link,
+    /// Whether the transport of the link is a multicast transport.
+    pub(crate) is_multicast: bool,
 }
 
 impl LinkEvent {
@@ -540,6 +542,7 @@ impl LinkEvent {
         LinkEvent {
             kind: SampleKind::Put,
             link: Link::empty(),
+            is_multicast: false,
         }
     }
 }
