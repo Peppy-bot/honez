@@ -4,6 +4,10 @@ Peppy-bot/zenoh is a fork of [eclipse-zenoh/zenoh](https://github.com/eclipse-ze
 
 `main` is upstream zenoh and the changes of the fork. A commit of `main` has no effect on a user until it is in a release.
 
+## Tests
+
+Each pull request and each commit of `main` runs the workflow `tests` (`.github/workflows/tests.yml`): the tests of zenoh that the upstream workflow CI runs, on Linux, macOS and Windows, and the memory leak check `ci/valgrind-check`. Its job `all` passes only when all the tests pass.
+
 ## Releases
 
 A release is a tag `<version>-<n>` on a commit of `main`, for example `1.10.2-1`:
@@ -32,4 +36,4 @@ The job summary and the release notes give the pin of the image. To finish a run
 
 ## Take upstream changes
 
-Merge upstream into `main` with a pull request. Keep the upstream workflows deleted: `.github/workflows` holds `peppybot-zenoh.yml` and `actions.lock` only. When the merge changes the version of the workspace, the next release is `<version>-1` of the new version.
+Merge upstream into `main` with a pull request. Keep the upstream workflows deleted: `.github/workflows` holds `peppybot-zenoh.yml`, `tests.yml` and `actions.lock` only. When the merge changes the tests of the upstream `ci.yml`, make the same change in `tests.yml`, and run `gh actions-lock` when it adds an action. When the merge changes the version of the workspace, the next release is `<version>-1` of the new version.
