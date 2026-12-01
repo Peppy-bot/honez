@@ -16,7 +16,6 @@ use std::{
     collections::HashMap,
     fmt::{self, Debug},
     sync::{Arc, Weak},
-    time::Duration,
 };
 
 use arc_swap::ArcSwapOption;
@@ -725,7 +724,12 @@ impl Primitives for Face {
     #[tracing::instrument(level = "debug", skip(self), fields(src = %self), ret)]
     fn send_close(&self) {
         let mut state = self.state.clone();
-        state.task_controller.terminate_all(Duration::from_secs(10));
+        // The tasks of the face run on the zenoh runtime Net, and a close can come on a thread of
+        // that runtime: a wait for the tasks there can hold a thread that they need. So the close
+        // cancels them and does not wait. A task that already runs its timeout takes the same
+        // locks as the close below, and finds no pending query or interest that the close
+        // finalized.
+        state.task_controller.cancel_all();
         let mut declares = vec![];
         let ctrl_lock = zlock!(self.tables.ctrl_lock);
         finalize_pending_interests(&self.tables, &mut state, &mut |p, m| {

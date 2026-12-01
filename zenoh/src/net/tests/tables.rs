@@ -1084,3 +1084,55 @@ fn big_key_expr() {
     res.get_best_key("/a", face.state.id + 1);
     Resource::get_matches(&face.tables.tables.read().unwrap().data, &key_expr);
 }
+
+/// A face close cancels the tasks of the face and does not wait for them: the tasks run on the
+/// zenoh runtime Net, and a close can come on a thread of that runtime. zenoh does not block a
+/// thread of a current-thread tokio runtime (`ZRuntime::block_in_place` panics there), so the
+/// close runs on such a thread: a close that waited for the tasks would panic.
+#[test]
+fn face_close_does_not_wait_for_the_tasks_of_the_face() {
+    let router = new_router();
+    let tables = router.tables.clone();
+    let queryable_face = router.new_session(Arc::new(ClientPrimitives::new()));
+    let querier_face = router.new_session(Arc::new(ClientPrimitives::new()));
+
+    queryable_face.declare_queryable(
+        0,
+        &"test/close".into(),
+        &QueryableInfoType {
+            complete: true,
+            distance: 0,
+        },
+        NodeId::default(),
+        &mut |p, m| {
+            m.with_mut(|m| {
+                p.send_declare(m);
+            })
+        },
+    );
+    querier_face.route_query(&mut Request {
+        id: 1,
+        wire_expr: "test/close".into(),
+        payload: RequestBody::Query(zenoh_protocol::zenoh::query::Query::default()),
+        ext_qos: zenoh_protocol::network::request::ext::QoSType::default(),
+        ext_tstamp: None,
+        ext_nodeid: NodeIdType::DEFAULT,
+        ext_target: QueryTarget::All,
+        ext_budget: None,
+        ext_timeout: None,
+        ext_ts_stack: None,
+    });
+    // The query waits on the queryable face for its final reply, with the timeout task of the
+    // face.
+    assert_eq!(queryable_face.state.pending_queries.len(), 1);
+
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(async { queryable_face.send_close() });
+
+    assert!(!zread!(tables.tables)
+        .data
+        .faces
+        .contains_key(&queryable_face.state.id));
+}

@@ -140,9 +140,18 @@ impl TaskController {
 
     /// Async version of [`TaskController::terminate_all()`].
     pub async fn terminate_all_async(&self) {
+        self.cancel_all();
+        self.tracker.wait().await
+    }
+
+    /// Cancels all previously spawned tasks and returns at once: it does not wait for them to yield.
+    /// Tasks spawned with [`TaskController::spawn()`] or [`TaskController::spawn_with_rt()`] see the
+    /// cancellation of the tokens acquired via [`TaskController::get_cancellation_token()`].
+    /// Tasks spawned with [`TaskController::spawn_abortable()`] or [`TaskController::spawn_abortable_with_rt()`]
+    /// are aborted upon their next await call.
+    pub fn cancel_all(&self) {
         self.tracker.close();
         self.token.cancel();
-        self.tracker.wait().await
     }
 }
 
