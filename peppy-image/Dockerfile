@@ -2,11 +2,11 @@
 # this checkout on Alpine, with the layout of the upstream image eclipse/zenoh
 # (`/zenohd`, and the plugin next to it, where zenohd searches by default).
 #
-# The workflow .github/workflows/peppybot-zenoh-image.yml builds and pushes it
-# for the newest commit of `main`, and peppy-image/smoke.sh tests it. The build
-# stage uses the toolchain of rust-toolchain.toml,
-# and .cargo/config.toml turns off `crt-static` for the musl targets, so that
-# zenohd links musl dynamically and can load the plugin.
+# The workflow .github/workflows/peppybot-zenoh.yml builds and pushes it for
+# each release of the fork (PEPPY.md), and peppy-image/smoke.sh tests it. The
+# build stage uses the toolchain of rust-toolchain.toml, and .cargo/config.toml
+# turns off `crt-static` for the musl targets, so that zenohd links musl
+# dynamically and can load the plugin.
 #
 # Both stages are pinned by tag and digest, on the same Alpine release: the
 # runtime has the musl that the build stage linked against.
