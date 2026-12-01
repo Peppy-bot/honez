@@ -706,21 +706,19 @@ fn local_data(prefix: &keyexpr, context: &AdminContext, query: Query) {
             json
         };
     let mut transports: Vec<serde_json::Value> = vec![];
-    zenoh_runtime::ZRuntime::Net.block_in_place(async {
-        for transport in transport_mgr.get_transports_unicast().await {
-            transports.push(transport_unicast_to_json(&transport));
-        }
-        for mcast_transport in transport_mgr.get_transports_multicast().await {
-            if let Ok(peers) = mcast_transport.get_peers() {
-                for mcast_peer in &peers {
-                    transports.push(transport_multicast_peer_to_json(
-                        &mcast_transport,
-                        mcast_peer,
-                    ));
-                }
+    for transport in transport_mgr.get_transports_unicast_without_wait() {
+        transports.push(transport_unicast_to_json(&transport));
+    }
+    for mcast_transport in transport_mgr.get_transports_multicast_without_wait() {
+        if let Ok(peers) = mcast_transport.get_peers() {
+            for mcast_peer in &peers {
+                transports.push(transport_multicast_peer_to_json(
+                    &mcast_transport,
+                    mcast_peer,
+                ));
             }
         }
-    });
+    }
     #[cfg_attr(not(feature = "stats"), allow(unused_mut))]
     let mut json = json!({
         "zid": context.runtime.state.zid,
