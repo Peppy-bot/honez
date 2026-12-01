@@ -11,10 +11,10 @@
 // Contributors:
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use zenoh_config::Config;
-use zenoh_core::zlock;
+use zenoh_core::{zlock, ztimeout};
 use zenoh_protocol::{
     core::{key_expr::keyexpr, ExprId, Region, Reliability, WhatAmI, WireExpr, EMPTY_EXPR_ID},
     network::{
@@ -25,6 +25,7 @@ use zenoh_protocol::{
     },
     zenoh::{PushBody, Put, RequestBody, ResponseBody},
 };
+use zenoh_runtime::ZRuntime;
 
 use crate::{
     key_expr::KeyExpr,
@@ -42,6 +43,8 @@ use crate::{
         },
     },
 };
+
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 fn new_router() -> Gateway {
     let mut config = Config::default().expanded();
@@ -1083,4 +1086,36 @@ fn big_key_expr() {
     root.get_best_key(&key_expr, face.state.id);
     res.get_best_key("/a", face.state.id + 1);
     Resource::get_matches(&face.tables.tables.read().unwrap().data, &key_expr);
+}
+
+/// The tasks of a face run on `ZRuntime::Net`, and a face can close on a thread of
+/// that runtime. A close that waits for the tasks of its face holds a thread that
+/// they need: when each thread of the runtime closes a face, no task of the runtime
+/// runs. So the close cancels the tasks of its face and does not wait for them.
+#[test]
+fn a_face_close_returns_while_a_task_of_the_face_cannot_end() {
+    let router = new_router();
+    let face = router.new_session(Arc::new(DummyPrimitives {}));
+
+    // The task ends only after the close returns, as a task that gets no thread
+    // of its runtime before that.
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let task = face
+        .state
+        .task_controller
+        .spawn_with_rt(ZRuntime::Net, async move {
+            let _ = released.await;
+        });
+
+    // zenoh refuses a blocking wait on the thread of a current-thread runtime, so
+    // a close that waits for the task fails here at once.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        face.send_close();
+        release.send(()).unwrap();
+        ztimeout!(task).unwrap();
+    });
 }

@@ -16,7 +16,6 @@ use std::{
     collections::HashMap,
     fmt::{self, Debug},
     sync::{Arc, Weak},
-    time::Duration,
 };
 
 use arc_swap::ArcSwapOption;
@@ -725,7 +724,13 @@ impl Primitives for Face {
     #[tracing::instrument(level = "debug", skip(self), fields(src = %self), ret)]
     fn send_close(&self) {
         let mut state = self.state.clone();
-        state.task_controller.terminate_all(Duration::from_secs(10));
+        // The tasks of the face run on `ZRuntime::Net`, and this close can run on a
+        // thread of that runtime. A wait for the tasks here holds a thread that they
+        // need: when each thread of the runtime closes a face, no task runs. Each task
+        // keeps only a weak reference to the face, and removes its pending query or
+        // interest under the lock that the close below also takes, so a task that
+        // runs after the close finds nothing to do.
+        state.task_controller.cancel_all();
         let mut declares = vec![];
         let ctrl_lock = zlock!(self.tables.ctrl_lock);
         finalize_pending_interests(&self.tables, &mut state, &mut |p, m| {
