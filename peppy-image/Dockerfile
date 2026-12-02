@@ -1,8 +1,8 @@
-# The image docker.io/peppybot/zenoh: honezd and its REST plugin, built from
+# The image docker.io/peppybot/honez: honezd and its REST plugin, built from
 # this checkout on Alpine, with the layout of the upstream image eclipse/zenoh
 # (`/honezd`, and the plugin next to it, where honezd searches by default).
 #
-# The workflow .github/workflows/peppybot-zenoh.yml builds and pushes it for
+# The workflow .github/workflows/peppybot-honez.yml builds and pushes it for
 # each release of the fork (PEPPY.md), and peppy-image/smoke.sh tests it. The
 # build stage uses the toolchain of rust-toolchain.toml, and .cargo/config.toml
 # turns off `crt-static` for the musl targets, so that honezd links musl

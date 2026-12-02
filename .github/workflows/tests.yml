@@ -1,17 +1,19 @@
-# The tests of zenoh, for each pull request and each commit of main, on Linux,
+# The tests of honez, for each pull request and each commit of main, on Linux,
 # macOS and Windows. They are the tests of the upstream workflow CI
 # (eclipse-zenoh/zenoh, .github/workflows/ci.yml), which the fork deleted.
 # cargo-nextest runs them with .config/nextest.toml. Each suite is a set of
 # features:
 #
-# - zenoh: zenoh with `test`, and the doctests of the workspace. On Linux, also
-#   zenoh with `uring`, and honezd with no default features.
+# - honez: honez with `test`, and the doctests of the workspace. On Linux, also
+#   honez with `uring`, and honezd with no default features.
 # - unstable: the workspace with `plugins`, `unstable` and `internal`.
 # - shm: the workspace with `shared-memory` and `unstable`, and on Linux
 #   `transport_unixpipe`.
 #
-# The job `leaks` runs ci/valgrind-check on Linux. The job `all` passes only
-# when all the others pass. The ruleset "Pull requests into main pass the
+# The job `leaks` runs ci/valgrind-check on Linux. The job `rename` runs the
+# tests of honez-rename/rename_to_honez.py, and the script with `--check`: the
+# tree has no zenoh name to rename (PEPPY.md). The job `all` passes only when
+# all the others pass. The ruleset "Pull requests into main pass the
 # tests" of the repository requires the check `all` for a merge into main: a
 # new name of the job needs the same name in the ruleset.
 name: tests
@@ -48,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26, windows-2025]
-        suite: [zenoh, unstable, shm]
+        suite: [honez, unstable, shm]
         # As upstream, the tests run as root on macOS. Every cargo command of a
         # macOS job does, since the files of target/ belong to root after the
         # first.
@@ -79,21 +81,21 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Test zenoh
-        if: matrix.suite == 'zenoh'
+      - name: Test honez
+        if: matrix.suite == 'honez'
         run: $SUDO cargo nextest run -p honez -F test
       # io_uring and shared memory lock memory: on Linux, the tests that use
       # them run with no limit on the locked memory.
-      - name: Test zenoh with io_uring
-        if: matrix.suite == 'zenoh' && runner.os == 'Linux'
+      - name: Test honez with io_uring
+        if: matrix.suite == 'honez' && runner.os == 'Linux'
         run: |
           sudo prlimit --memlock=unlimited --pid=$$
           cargo nextest run -p honez -F uring
       - name: Test honezd with no default features
-        if: matrix.suite == 'zenoh' && runner.os == 'Linux'
+        if: matrix.suite == 'honez' && runner.os == 'Linux'
         run: cargo nextest run -p honezd --no-default-features
       - name: Run the doctests
-        if: matrix.suite == 'zenoh'
+        if: matrix.suite == 'honez'
         run: $SUDO cargo test --doc
 
       # Tests of the adminspace load the REST plugin from target/.
@@ -106,7 +108,7 @@ jobs:
             --exclude honez-examples --exclude honez-plugin-example \
             -F test,plugins,unstable,internal
 
-      # test_default_features asserts the default features of zenoh, and
+      # test_default_features asserts the default features of honez, and
       # test_adminspace_read loads a REST plugin built without shared memory.
       - name: Test the workspace with shared memory
         if: matrix.suite == 'shm'
@@ -143,10 +145,23 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: ci/valgrind-check/run.sh
 
+  rename:
+    name: rename
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the rename script
+        run: python3 -m unittest discover -s honez-rename -v
+      - name: Require a tree with no zenoh name to rename
+        run: python3 honez-rename/rename_to_honez.py --check
+
   all:
     name: all
     if: always()
-    needs: [test, leaks]
+    needs: [test, leaks, rename]
     runs-on: ubuntu-24.04
     steps:
       - name: Require that all the tests passed

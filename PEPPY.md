@@ -1,39 +1,64 @@
-# The Peppy fork of zenoh
+# honez, the Peppy fork of zenoh
 
-Peppy-bot/zenoh is a fork of [eclipse-zenoh/zenoh](https://github.com/eclipse-zenoh/zenoh). Peppy, its nodes, the hubs and the routers of the Peppy Platform take zenoh from a release of this fork.
+Peppy-bot/honez is a fork of [eclipse-zenoh/zenoh](https://github.com/eclipse-zenoh/zenoh). Peppy, its nodes, the hubs and the routers of the Peppy Platform take honez from a release of this fork.
 
-`main` is upstream zenoh and the changes of the fork. A commit of `main` has no effect on a user until it is in a release.
+`main` is upstream zenoh with the names of honez, and the changes of the fork. A commit of `main` has no effect on a user until it is in a release.
+
+## Names
+
+honez has its own names for its software, and keeps the names of the Zenoh protocol:
+
+- Each crate `zenoh-<x>` of upstream is `honez-<x>`, the crate `zenoh` is `honez`, and the binary `zenohd` is `honezd`. Each crate has a directory of the same name. A plugin library is `libhonez_plugin_<name>`, and a storage backend library is `libhonez_backend_<name>`: honezd and the storage manager search for these names.
+- The module `zenoh` of the protocol crates (the Zenoh messages) is `honez`, because a Rust path to it has the same text as a path to the crate.
+- The protocol keeps its names: the types (`ZenohId`), the environment variables (`ZENOH_HOME`, `ZENOH_RUNTIME`), the keys of the configuration, the encodings (`zenoh/bytes`), the key expressions, the QUIC protocol names and the wire protocol. honez talks with the routers and the clients of upstream zenoh.
+
+The script `honez-rename/rename_to_honez.py` makes this rename on a tree of upstream zenoh. It does not change `PEPPY.md` and `honez-rename/`.
 
 ## Tests
 
-Each pull request and each commit of `main` runs the workflow `tests` (`.github/workflows/tests.yml`): the tests of zenoh that the upstream workflow CI runs, on Linux, macOS and Windows, and the memory leak check `ci/valgrind-check`. Its job `all` passes only when all the tests pass. The ruleset "Pull requests into main pass the tests" of the repository requires the check `all` for a merge into `main`.
+Each pull request and each commit of `main` runs the workflow `tests` (`.github/workflows/tests.yml`):
+
+- the tests of zenoh that the upstream workflow CI runs, on Linux, macOS and Windows;
+- the memory leak check `ci/valgrind-check`;
+- the job `rename`: the tests of `honez-rename/`, and `honez-rename/rename_to_honez.py --check`, which fails when the tree has a zenoh name to rename.
+
+Its job `all` passes only when all the tests pass. The ruleset "Pull requests into main pass the tests" of the repository requires the check `all` for a merge into `main`.
 
 ## Releases
 
-A release is a tag `<version>-<n>` on a commit of `main`, for example `1.10.2-1`:
+A release is a tag `<version>-<n>` on a commit of `main`, for example `1.10.2-4`:
 
 - `<version>` is the version of the workspace in `Cargo.toml`: the upstream release that the fork is on. The fork does not change it. It changes only when the fork takes a new upstream version.
 - `<n>` counts the releases of the fork on that version, from 1.
 
 The crates of a release keep the version `<version>`. Two releases of the same version differ by their tags.
 
+The releases `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>`, their binary is `zenohd`, and their image is `docker.io/peppybot/zenoh`.
+
 A release does not move: the tag ruleset "Release tags do not move" of the repository blocks the update and the deletion of a tag `<version>-<n>`. Only the workflow makes a release tag; do not push one by hand.
 
 ## Make a release
 
-Run the workflow `peppybot/zenoh` by hand on `main`: in the Actions tab, or with `gh workflow run peppybot-zenoh.yml --ref main -R Peppy-bot/zenoh`. The run:
+Run the workflow `peppybot/honez` by hand on `main`: in the Actions tab, or with `gh workflow run peppybot-honez.yml --ref main -R Peppy-bot/honez`. The run:
 
 1. takes the next `<n>` (`peppy-image/next-release.sh`), and stops when the commit already is the newest release;
-2. builds the image `docker.io/peppybot/zenoh` (`peppy-image/Dockerfile`: zenohd and its REST plugin) for linux/amd64 and linux/arm64, and runs `peppy-image/smoke.sh` on each;
+2. builds the image `docker.io/peppybot/honez` (`peppy-image/Dockerfile`: honezd and its REST plugin) for linux/amd64 and linux/arm64, and runs `peppy-image/smoke.sh` on each;
 3. pushes the image with the tag `<version>-<n>`, then the git tag, and publishes the GitHub release.
 
 The job summary and the release notes give the pin of the image. To finish a run that failed, re-run its failed jobs: they keep the number of the release.
 
 ## Use a release
 
-- Cargo: name the tag for each zenoh crate, for example `zenoh = { git = "https://github.com/Peppy-bot/zenoh", tag = "1.10.2-1" }`. The lockfile holds the commit of the tag.
-- Image: pin the tag and the digest, `docker.io/peppybot/zenoh:1.10.2-1@sha256:<digest>`.
+- Cargo: name the tag for each honez crate, for example `honez = { git = "https://github.com/Peppy-bot/honez", tag = "1.10.2-4" }`, and write `use honez::...` in the code. The lockfile holds the commit of the tag.
+- Image: pin the tag and the digest, `docker.io/peppybot/honez:1.10.2-4@sha256:<digest>`.
 
 ## Take upstream changes
 
-Merge upstream into `main` with a pull request. Keep the upstream workflows deleted: `.github/workflows` holds `peppybot-zenoh.yml`, `tests.yml` and `actions.lock` only. When the merge changes the tests of the upstream `ci.yml`, make the same change in `tests.yml`, and run `gh actions-lock` when it adds an action. When the merge changes the version of the workspace, the next release is `<version>-1` of the new version.
+The branch `upstream` holds the trees of upstream zenoh that the fork takes, each renamed by `honez-rename/rename_to_honez.py`. Each of its commits has two parents: the previous commit of the branch, and the upstream commit. `main` merges this branch, not upstream itself. The merge base is then a renamed tree, so both sides of the merge have the same rename, and git shows only the conflicts of real changes. Only `honez-rename/take_upstream.py` makes the commits of `upstream`.
+
+1. Get upstream and the branch: `git remote add upstream https://github.com/eclipse-zenoh/zenoh.git` (once), then `git fetch upstream main` and `git fetch origin upstream:upstream`.
+2. Add the renamed upstream to the branch: `honez-rename/take_upstream.py upstream/main`, then `git push origin upstream`.
+3. On a branch from `main`, run `git merge upstream`, and resolve the conflicts of real changes. Keep the upstream workflows deleted: `.github/workflows` holds `peppybot-honez.yml`, `tests.yml` and `actions.lock` only. When the merge changes the tests of the upstream `ci.yml`, make the same change in `tests.yml`, and run `gh actions-lock` when it adds an action.
+4. Open a pull request into `main`, and merge it with a merge commit. A squash or a rebase removes the branch `upstream` from the history of `main`, and the next merge of upstream then has the conflicts of the rename again.
+
+When the merge changes the version of the workspace, the next release is `<version>-1` of the new version.

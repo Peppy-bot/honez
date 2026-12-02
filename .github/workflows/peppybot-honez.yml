@@ -1,4 +1,4 @@
-# The releases of the fork Peppy-bot/zenoh and its image docker.io/peppybot/zenoh
+# The releases of the fork Peppy-bot/honez and its image docker.io/peppybot/honez
 # (peppy-image/Dockerfile). PEPPY.md tells what a release is and who uses it.
 #
 # A run by hand on `main` makes the next release `<version>-<n>` of its commit
@@ -7,12 +7,12 @@
 # peppy-image/smoke.sh on each. Then it pushes the image with the tag of the
 # release, pushes the annotated git tag, and publishes the GitHub release. The
 # job summary and the release notes give the pin of the image,
-# `docker.io/peppybot/zenoh:<version>-<n>@sha256:<digest>`. To finish a run
+# `docker.io/peppybot/honez:<version>-<n>@sha256:<digest>`. To finish a run
 # that failed, re-run its failed jobs: they keep the number of the release.
 #
 # A pull request tests peppy-image/next-release.sh, builds the linux/amd64
 # image and runs peppy-image/smoke.sh on it, with no push.
-name: peppybot/zenoh
+name: peppybot/honez
 
 on:
   pull_request:
@@ -24,11 +24,11 @@ permissions:
 # One release at a time, so that two runs never take the same number. A new
 # push to a pull request replaces its older run.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'peppybot-zenoh-release' || format('peppybot-zenoh-{0}', github.ref) }}
+  group: ${{ github.event_name == 'workflow_dispatch' && 'peppybot-honez-release' || format('peppybot-honez-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IMAGE: docker.io/peppybot/zenoh
+  IMAGE: docker.io/peppybot/honez
 
 jobs:
   smoke:
@@ -47,9 +47,9 @@ jobs:
           context: .
           file: peppy-image/Dockerfile
           platforms: linux/amd64
-          tags: peppybot-zenoh:smoke
+          tags: peppybot-honez:smoke
           load: true
-      - run: peppy-image/smoke.sh peppybot-zenoh:smoke
+      - run: peppy-image/smoke.sh peppybot-honez:smoke
 
   version:
     if: github.event_name == 'workflow_dispatch'
@@ -100,9 +100,9 @@ jobs:
           context: .
           file: peppy-image/Dockerfile
           platforms: ${{ matrix.platform }}
-          tags: peppybot-zenoh:smoke
+          tags: peppybot-honez:smoke
           load: true
-      - run: peppy-image/smoke.sh peppybot-zenoh:smoke "$RELEASE"
+      - run: peppy-image/smoke.sh peppybot-honez:smoke "$RELEASE"
         env:
           RELEASE: ${{ needs.version.outputs.release }}
       - uses: docker/login-action@v4.8.0
@@ -207,7 +207,7 @@ jobs:
         run: |
           notes="Image: \`$IMAGE:$RELEASE@$DIGEST\`
 
-          Cargo: \`zenoh = { git = \"$REPOSITORY\", tag = \"$RELEASE\" }\`"
+          Cargo: \`honez = { git = \"$REPOSITORY\", tag = \"$RELEASE\" }\`"
           start=()
           if [ -n "$PREVIOUS" ]; then start=(--notes-start-tag "$PREVIOUS"); fi
           gh release create "$RELEASE" --verify-tag --title "$RELEASE" \

@@ -33,7 +33,7 @@ cat > "$config" <<'JSON5'
 JSON5
 chmod a+r "$config"
 id=$(docker run -d --read-only -p "127.0.0.1:$port:8000" \
-  -v "$config:/etc/zenoh/router.json5:ro" "$image" -c /etc/zenoh/router.json5)
+  -v "$config:/etc/honez/router.json5:ro" "$image" -c /etc/honez/router.json5)
 for _ in $(seq 1 30); do
   if answer=$(curl -sf "http://127.0.0.1:$port/@/local/router"); then
     case "$answer" in
