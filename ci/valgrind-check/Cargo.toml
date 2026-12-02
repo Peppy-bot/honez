@@ -18,14 +18,14 @@ edition = "2021"
 homepage = "http://zenoh.io"
 license = "EPL-2.0 OR Apache-2.0"
 name = "valgrind-check"
-repository = "https://github.com/eclipse-zenoh/zenoh"
+repository = "https://github.com/Peppy-bot/honez"
 version = "0.1.0"
 
 [dependencies]
 tokio = { version = "1.35.1", features = ["io-std", "rt-multi-thread", "time"] }
-zenoh = { path = "../../zenoh/" }
-zenoh-runtime = { path = "../../commons/zenoh-runtime/" }
-zenoh-util = { path = "../../commons/zenoh-util/", features = ["test"] }
+honez = { path = "../../honez/" }
+honez-runtime = { path = "../../commons/honez-runtime/" }
+honez-util = { path = "../../commons/honez-util/", features = ["test"] }
 
 [[bin]]
 name = "pub_sub"

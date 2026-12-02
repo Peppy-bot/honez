@@ -11,12 +11,12 @@
 // Contributors:
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
-use zenoh::{config::WhatAmI, scout, Config};
+use honez::{config::WhatAmI, scout, Config};
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     println!("Scouting...");
     let receiver = scout(WhatAmI::Peer | WhatAmI::Router, Config::default())

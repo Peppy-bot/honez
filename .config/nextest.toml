@@ -45,7 +45,7 @@ test-group = 'serial'
 
 [[profile.default.overrides]]
 filter = """
-package(zenoh) and test(net::tests::regions)
+package(honez) and test(net::tests::regions)
 """
 retries = 0
 slow-timeout = { period = "2s", terminate-after = 1 }

@@ -14,25 +14,25 @@ use std::borrow::Cow;
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 use clap::Parser;
-use zenoh::{
+use honez::{
     bytes::ZBytes,
     key_expr::KeyExpr,
     shm::{BlockOn, GarbageCollect, ShmProviderBuilder},
     Config, Wait,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 const N: usize = 10;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, key_expr, payload, complete) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Creating POSIX SHM provider...");
     // Create SHM provider with default backend

@@ -1,0 +1,20 @@
+[package]
+edition = { workspace = true }
+name = "honez-test"
+publish = false
+version = { workspace = true }
+
+[features]
+internal = ["honez-config/internal", "honez/internal"]
+unstable = ["honez-config/unstable", "honez/unstable"]
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "time"] }
+honez = { workspace = true, features = ["internal", "unstable"] }
+honez-config = { workspace = true }
+honez-core = { workspace = true }
+honez-link = { workspace = true }
+honez-protocol = { workspace = true }
+
+[package.metadata.cargo-machete]
+ignored = ["tokio"]

@@ -93,30 +93,30 @@ jobs:
           cache-bin: false
           workspaces: |
             . -> target
-            commons/zenoh-codec/fuzz -> commons/zenoh-codec/fuzz/target
+            commons/honez-codec/fuzz -> commons/honez-codec/fuzz/target
 
-      - name: Generate zenoh-codec seed corpora
+      - name: Generate honez-codec seed corpora
         run: cargo run --bin gen_all_corpora
-        working-directory: commons/zenoh-codec/fuzz
+        working-directory: commons/honez-codec/fuzz
 
-      - name: Verify zenoh-codec seed corpora
+      - name: Verify honez-codec seed corpora
         run: cargo run --bin verify_all_corpora
-        working-directory: commons/zenoh-codec/fuzz
+        working-directory: commons/honez-codec/fuzz
 
       - name: Run codec fuzz target
         run: cargo +${{ env.NIGHTLY_TOOLCHAIN }} fuzz run ${{ matrix.target }} -- -max_total_time=${{ needs.determine-profile.outputs.max_total_time }}
-        working-directory: commons/zenoh-codec/fuzz
+        working-directory: commons/honez-codec/fuzz
 
       - name: Generate codec coverage report
         uses: ./.github/actions/fuzz-coverage
         with:
-          working-directory: commons/zenoh-codec/fuzz
+          working-directory: commons/honez-codec/fuzz
           target: ${{ matrix.target }}
           toolchain: ${{ env.NIGHTLY_TOOLCHAIN }}
           source-paths: |
             ../src
-            ../../zenoh-protocol/src
-            ../../zenoh-buffers/src
+            ../../honez-protocol/src
+            ../../honez-buffers/src
           title: Codec fuzz
           artifact-prefix: codec
           label: ${{ needs.determine-profile.outputs.label }}
@@ -127,13 +127,13 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: fuzz-artifacts-codec-${{ needs.determine-profile.outputs.label }}-${{ matrix.target }}
-          path: commons/zenoh-codec/fuzz/artifacts/${{ matrix.target }}
+          path: commons/honez-codec/fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Cleanup profraw files
         if: always()
-        working-directory: commons/zenoh-codec/fuzz
+        working-directory: commons/honez-codec/fuzz
         run: find . -name "*.profraw" -type f -delete
 
   fuzz-protocol:
@@ -159,24 +159,24 @@ jobs:
           cache-bin: false
           workspaces: |
             . -> target
-            commons/zenoh-protocol/fuzz -> commons/zenoh-protocol/fuzz/target
+            commons/honez-protocol/fuzz -> commons/honez-protocol/fuzz/target
 
       - name: Generate endpoint_from_str seed corpus
         run: cargo run --bin gen_endpoint_corpus
-        working-directory: commons/zenoh-protocol/fuzz
+        working-directory: commons/honez-protocol/fuzz
 
       - name: Verify endpoint_from_str seed corpus
         run: cargo run --bin verify_endpoint_corpus
-        working-directory: commons/zenoh-protocol/fuzz
+        working-directory: commons/honez-protocol/fuzz
 
       - name: Run endpoint_from_str fuzz target
         run: cargo +${{ env.NIGHTLY_TOOLCHAIN }} fuzz run endpoint_from_str -- -max_total_time=${{ needs.determine-profile.outputs.max_total_time }}
-        working-directory: commons/zenoh-protocol/fuzz
+        working-directory: commons/honez-protocol/fuzz
 
       - name: Generate protocol coverage report
         uses: ./.github/actions/fuzz-coverage
         with:
-          working-directory: commons/zenoh-protocol/fuzz
+          working-directory: commons/honez-protocol/fuzz
           target: endpoint_from_str
           toolchain: ${{ env.NIGHTLY_TOOLCHAIN }}
           source-paths: |
@@ -192,11 +192,11 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: fuzz-artifacts-protocol-${{ needs.determine-profile.outputs.label }}-endpoint_from_str
-          path: commons/zenoh-protocol/fuzz/artifacts/endpoint_from_str
+          path: commons/honez-protocol/fuzz/artifacts/endpoint_from_str
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Cleanup profraw files
         if: always()
-        working-directory: commons/zenoh-protocol/fuzz
+        working-directory: commons/honez-protocol/fuzz
         run: find . -name "*.profraw" -type f -delete

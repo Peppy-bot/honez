@@ -1,0 +1,61 @@
+#
+# Copyright (c) 2023 ZettaScale Technology
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Apache License, Version 2.0
+# which is available at https://www.apache.org/licenses/LICENSE-2.0.
+#
+# SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+#
+# Contributors:
+#   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
+#
+[package]
+authors = ["Julien Enoch <julien@enoch.fr>", "kydos <angelo@icorsaro.net>"]
+categories = { workspace = true }
+description = "Zenoh: extensions to the client API."
+edition = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+name = "honez-ext"
+repository = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }
+
+[badges]
+maintenance = { status = "actively-developed" }
+
+[features]
+default = ["honez/default"]
+internal = []
+unstable = ["honez/internal", "honez/unstable"]
+
+[dependencies]
+bincode = { workspace = true }
+flume = { workspace = true }
+futures = { workspace = true }
+leb128 = { workspace = true }
+lru = { workspace = true }
+serde = { workspace = true, features = ["default"] }
+tokio = { workspace = true, features = [
+  "io-std",
+  "macros",
+  "rt",
+  "sync",
+  "time",
+] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uhlc = { workspace = true }
+honez = { workspace = true, default-features = false }
+honez-macros = { workspace = true }
+honez-util = { workspace = true }
+
+[dev-dependencies]
+rand = { workspace = true }
+honez-config = { workspace = true }
+honez-test = { workspace = true, features = ["internal", "unstable"] }
+
+[package.metadata.docs.rs]
+features = ["unstable"]

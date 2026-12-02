@@ -14,7 +14,7 @@ use std::mem::MaybeUninit;
 //
 use std::sync::atomic::AtomicUsize;
 
-use zenoh::{
+use honez::{
     shm::{
         AllocAlignment, BlockOn, ConstBool, ConstUsize, Deallocate, Defragment, GarbageCollect,
         JustAlloc, MemoryLayout, PosixShmProviderBackend, ResideInShm, ShmProviderBuilder, Typed,
@@ -26,11 +26,11 @@ use zenoh::{
 #[tokio::main]
 async fn main() {
     // Initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
     run().await.unwrap();
 }
 
-async fn run() -> zenoh::Result<()> {
+async fn run() -> honez::Result<()> {
     // Create an SHM provider
     let provider = {
         // Option 1: simple way to create default ShmProvider initialized with default-configured
@@ -156,7 +156,7 @@ async fn run() -> zenoh::Result<()> {
     sbuf[0..8].fill(0);
 
     // Declare Session and Publisher (common code)
-    let session = zenoh::open(Config::default()).await?;
+    let session = honez::open(Config::default()).await?;
     let publisher = session.declare_publisher("my/key/expr").await?;
 
     // Publish SHM buffer

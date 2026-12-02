@@ -12,7 +12,7 @@ See also the [roadmap](https://github.com/eclipse-zenoh/roadmap) for more detail
 
 # Contents
 
-- [zenoh-plugin-trait](zenoh-plugin-trait)
+- [honez-plugin-trait](honez-plugin-trait)
 
   The zenoh plugin [API](https://docs.rs/zenoh-plugin-trait/latest/zenoh_plugin_trait/).
 
@@ -22,30 +22,30 @@ See also the [roadmap](https://github.com/eclipse-zenoh/roadmap) for more detail
 
   The application-specific, functional part of plugins is implemented outside of this API, in the types passed as type
   arguments `StartArgs` and `Instance`.
-  For example, the plugins for `zenohd` should implement the trait `ZenohPlugin` from the `zenoh` crate (under the `internal` feature) with
+  For example, the plugins for `honezd` should implement the trait `ZenohPlugin` from the `zenoh` crate (under the `internal` feature) with
   `DynamicRuntime` and `RunningPlugin` types provided by `zenoh`.
 
   ```rust
   pub trait ZenohPlugin: Plugin<StartArgs = DynamicRuntime, Instance = RunningPlugin> {}
   ```
 
-- [zenoh-plugin-example](zenoh-plugin-example)
+- [honez-plugin-example](honez-plugin-example)
 
-  A simple example plugin for `zenohd`
+  A simple example plugin for `honezd`
 
-- [zenoh-plugin-rest](zenoh-plugin-rest)
+- [honez-plugin-rest](honez-plugin-rest)
 
-  The plugin implementing the [REST API](https://zenoh.io/docs/apis/rest/) for `zenohd`.
+  The plugin implementing the [REST API](https://zenoh.io/docs/apis/rest/) for `honezd`.
 
-- [zenoh-plugin-storage-manager](zenoh-plugin-storage-manager)
+- [honez-plugin-storage-manager](honez-plugin-storage-manager)
 
-  The plugin which allows connecting `zenohd` to different storages (e.g., databases). This plugin is a plugin manager itself which loads its own plugins - `backends` -
+  The plugin which allows connecting `honezd` to different storages (e.g., databases). This plugin is a plugin manager itself which loads its own plugins - `backends` -
   specific for external storage APIs.
 
-- [zenoh-backend-traits](zenoh-backend-traits)
+- [honez-backend-traits](honez-backend-traits)
 
   The backend API for the storage manager. It exports types `VolumeConfig` and `VolumeInstance` which are used by backends as the `Plugin` trait's type arguments.
 
-- [zenoh-backend-example](zenoh-backend-example)
+- [honez-backend-example](honez-backend-example)
 
-  A simple example backend plugin for `zenoh-plugin-storage-manager`
+  A simple example backend plugin for `honez-plugin-storage-manager`

@@ -78,9 +78,9 @@ jobs:
       version: ${{ needs.tag.outputs.version }}
       branch: ${{ needs.tag.outputs.branch }}
       artifact-patterns: |
-        ^zenohd(\.exe)?$
-        ^libzenoh_plugin_(rest|storage_manager)\.(dylib|so)$
-        ^zenoh_plugin_(rest|storage_manager)\.dll$
+        ^honezd(\.exe)?$
+        ^libhonez_plugin_(rest|storage_manager)\.(dylib|so)$
+        ^honez_plugin_(rest|storage_manager)\.dll$
     secrets: inherit
 
   cargo:
@@ -117,14 +117,14 @@ jobs:
       version: ${{ needs.tag.outputs.version }}
       branch: ${{ needs.tag.outputs.branch }}
       artifact-patterns: |
-        ^zenohd$
-        ^libzenoh_plugin_rest\.dylib$
-        ^libzenoh_plugin_storage_manager\.dylib$
+        ^honezd$
+        ^libhonez_plugin_rest\.dylib$
+        ^libhonez_plugin_storage_manager\.dylib$
       formulae: |
         zenoh
-        zenohd
-        zenoh-plugin-rest
-        zenoh-plugin-storage-manager
+        honezd
+        honez-plugin-rest
+        honez-plugin-storage-manager
     secrets: inherit
 
   eclipse:
@@ -138,9 +138,9 @@ jobs:
       repo: ${{ github.repository }}
       branch: ${{ needs.tag.outputs.branch }}
       artifact-patterns: |
-        ^zenohd(\.exe)?$
-        ^libzenoh_plugin_(rest|storage_manager)\.(dylib|so)$
-        ^zenoh_plugin_(rest|storage_manager)\.dll$
+        ^honezd(\.exe)?$
+        ^libhonez_plugin_(rest|storage_manager)\.(dylib|so)$
+        ^honez_plugin_(rest|storage_manager)\.dll$
       name: zenoh
     secrets: inherit
 
@@ -155,9 +155,9 @@ jobs:
       repo: ${{ github.repository }}
       branch: ${{ needs.tag.outputs.branch }}
       artifact-patterns: |
-        ^zenohd(\.exe)?$
-        ^libzenoh_plugin_(rest|storage_manager)\.(dylib|so)$
-        ^zenoh_plugin_(rest|storage_manager)\.dll$
+        ^honezd(\.exe)?$
+        ^libhonez_plugin_(rest|storage_manager)\.(dylib|so)$
+        ^honez_plugin_(rest|storage_manager)\.dll$
     secrets: inherit
 
   dockerhub:
@@ -171,11 +171,11 @@ jobs:
       repo: ${{ github.repository }}
       branch: ${{ needs.tag.outputs.branch }}
       image: "eclipse/zenoh"
-      binary: zenohd
+      binary: honezd
       files: |
-        zenohd
-        libzenoh_plugin_rest.so
-        libzenoh_plugin_storage_manager.so
+        honezd
+        libhonez_plugin_rest.so
+        libhonez_plugin_storage_manager.so
       platforms: |
         linux/arm64
         linux/amd64
