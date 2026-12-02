@@ -15,53 +15,53 @@
 exclude = [
   "ci/nostd-check",
   "ci/valgrind-check",
-  "ci/zenoh-1-75",
-  "commons/zenoh-codec/fuzz",
-  "commons/zenoh-protocol/fuzz",
+  "ci/honez-1-75",
+  "commons/honez-codec/fuzz",
+  "commons/honez-protocol/fuzz",
 ]
 members = [
-  "commons/zenoh-buffers",
-  "commons/zenoh-codec",
-  "commons/zenoh-collections",
-  "commons/zenoh-config",
-  "commons/zenoh-core",
-  "commons/zenoh-crypto",
-  "commons/zenoh-keyexpr",
-  "commons/zenoh-macros",
-  "commons/zenoh-protocol",
-  "commons/zenoh-result",
-  "commons/zenoh-runtime",
-  "commons/zenoh-shm",
-  "commons/zenoh-stats",
-  "commons/zenoh-sync",
-  "commons/zenoh-task",
-  "commons/zenoh-test",
-  "commons/zenoh-uring",
-  "commons/zenoh-util",
+  "commons/honez-buffers",
+  "commons/honez-codec",
+  "commons/honez-collections",
+  "commons/honez-config",
+  "commons/honez-core",
+  "commons/honez-crypto",
+  "commons/honez-keyexpr",
+  "commons/honez-macros",
+  "commons/honez-protocol",
+  "commons/honez-result",
+  "commons/honez-runtime",
+  "commons/honez-shm",
+  "commons/honez-stats",
+  "commons/honez-sync",
+  "commons/honez-task",
+  "commons/honez-test",
+  "commons/honez-uring",
+  "commons/honez-util",
   "examples",
-  "io/zenoh-link",
-  "io/zenoh-link-commons",
-  "io/zenoh-links/zenoh-link-quic/",
-  "io/zenoh-links/zenoh-link-quic_datagram/",
-  "io/zenoh-links/zenoh-link-serial",
-  "io/zenoh-links/zenoh-link-tcp/",
-  "io/zenoh-links/zenoh-link-tls/",
-  "io/zenoh-links/zenoh-link-udp/",
-  "io/zenoh-links/zenoh-link-unixpipe/",
-  "io/zenoh-links/zenoh-link-unixsock_stream/",
-  "io/zenoh-links/zenoh-link-vsock/",
-  "io/zenoh-links/zenoh-link-ws/",
-  "io/zenoh-transport",
-  "plugins/zenoh-backend-example",
-  "plugins/zenoh-backend-traits",
-  "plugins/zenoh-plugin-example",
-  "plugins/zenoh-plugin-rest",
-  "plugins/zenoh-plugin-storage-manager",
-  "plugins/zenoh-plugin-trait",
-  "zenoh",
-  "zenoh-ext",
-  "zenoh-ext/examples",
-  "zenohd",
+  "io/honez-link",
+  "io/honez-link-commons",
+  "io/honez-links/honez-link-quic/",
+  "io/honez-links/honez-link-quic_datagram/",
+  "io/honez-links/honez-link-serial",
+  "io/honez-links/honez-link-tcp/",
+  "io/honez-links/honez-link-tls/",
+  "io/honez-links/honez-link-udp/",
+  "io/honez-links/honez-link-unixpipe/",
+  "io/honez-links/honez-link-unixsock_stream/",
+  "io/honez-links/honez-link-vsock/",
+  "io/honez-links/honez-link-ws/",
+  "io/honez-transport",
+  "plugins/honez-backend-example",
+  "plugins/honez-backend-traits",
+  "plugins/honez-plugin-example",
+  "plugins/honez-plugin-rest",
+  "plugins/honez-plugin-storage-manager",
+  "plugins/honez-plugin-trait",
+  "honez",
+  "honez-ext",
+  "honez-ext/examples",
+  "honezd",
 ]
 resolver = "2"
 
@@ -78,7 +78,7 @@ description = "Zenoh: The Zero Overhead Pub/Sub/Query Protocol."
 edition = "2021"
 homepage = "http://zenoh.io"
 license = "EPL-2.0 OR Apache-2.0"
-repository = "https://github.com/eclipse-zenoh/zenoh"
+repository = "https://github.com/Peppy-bot/honez"
 rust-version = "1.75.0"
 version = "1.10.2"
 
@@ -202,7 +202,7 @@ tracing = "0.1.41"
 tracing-capture = "0.1.0"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tracing-tunnel = "0.1.0"
-# tokio-vsock = see: io/zenoh-links/zenoh-link-vsock/Cargo.toml (workspaces does not support platform dependent dependencies)
+# tokio-vsock = see: io/honez-links/honez-link-vsock/Cargo.toml (workspaces does not support platform dependent dependencies)
 either = "1.15.0"
 predicates = "3.1.4"
 prost = "0.14.1"
@@ -228,42 +228,42 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 x509-parser = "0.18.0"
 z-serial = "0.3.1"
-zenoh = { version = "=1.10.2", path = "zenoh", default-features = false }
-zenoh-buffers = { version = "=1.10.2", path = "commons/zenoh-buffers", default-features = false }
-zenoh-codec = { version = "=1.10.2", path = "commons/zenoh-codec" }
-zenoh-collections = { version = "=1.10.2", path = "commons/zenoh-collections", default-features = false }
-zenoh-config = { version = "=1.10.2", path = "commons/zenoh-config" }
-zenoh-core = { version = "=1.10.2", path = "commons/zenoh-core" }
-zenoh-crypto = { version = "=1.10.2", path = "commons/zenoh-crypto" }
-zenoh-examples = { version = "=1.10.2", path = "examples", default-features = false }
-zenoh-ext = { version = "=1.10.2", path = "zenoh-ext", default-features = false }
-zenoh-keyexpr = { version = "=1.10.2", path = "commons/zenoh-keyexpr", default-features = false }
-zenoh-link = { version = "=1.10.2", path = "io/zenoh-link" }
-zenoh-link-commons = { version = "=1.10.2", path = "io/zenoh-link-commons" }
-zenoh-link-quic = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-quic" }
-zenoh-link-quic_datagram = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-quic_datagram" }
-zenoh-link-serial = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-serial" }
-zenoh-link-tcp = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-tcp" }
-zenoh-link-tls = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-tls" }
-zenoh-link-udp = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-udp" }
-zenoh-link-unixpipe = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-unixpipe" }
-zenoh-link-unixsock_stream = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-unixsock_stream" }
-zenoh-link-vsock = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-vsock" }
-zenoh-link-ws = { version = "=1.10.2", path = "io/zenoh-links/zenoh-link-ws" }
-zenoh-macros = { version = "=1.10.2", path = "commons/zenoh-macros" }
-zenoh-plugin-trait = { version = "=1.10.2", path = "plugins/zenoh-plugin-trait", default-features = false }
-zenoh-protocol = { version = "=1.10.2", path = "commons/zenoh-protocol", default-features = false }
-zenoh-result = { version = "=1.10.2", path = "commons/zenoh-result", default-features = false }
-zenoh-runtime = { version = "=1.10.2", path = "commons/zenoh-runtime" }
-zenoh-shm = { version = "=1.10.2", path = "commons/zenoh-shm" }
-zenoh-stats = { version = "=1.10.2", path = "commons/zenoh-stats" }
-zenoh-sync = { version = "=1.10.2", path = "commons/zenoh-sync" }
-zenoh-task = { version = "=1.10.2", path = "commons/zenoh-task" }
-zenoh-test = { path = "commons/zenoh-test" }
-zenoh-transport = { version = "=1.10.2", path = "io/zenoh-transport", default-features = false }
-zenoh-uring = { version = "=1.10.2", path = "commons/zenoh-uring" }
-zenoh-util = { version = "=1.10.2", path = "commons/zenoh-util" }
-zenoh_backend_traits = { version = "=1.10.2", path = "plugins/zenoh-backend-traits", default-features = false }
+honez = { version = "=1.10.2", path = "honez", default-features = false }
+honez-buffers = { version = "=1.10.2", path = "commons/honez-buffers", default-features = false }
+honez-codec = { version = "=1.10.2", path = "commons/honez-codec" }
+honez-collections = { version = "=1.10.2", path = "commons/honez-collections", default-features = false }
+honez-config = { version = "=1.10.2", path = "commons/honez-config" }
+honez-core = { version = "=1.10.2", path = "commons/honez-core" }
+honez-crypto = { version = "=1.10.2", path = "commons/honez-crypto" }
+honez-examples = { version = "=1.10.2", path = "examples", default-features = false }
+honez-ext = { version = "=1.10.2", path = "honez-ext", default-features = false }
+honez-keyexpr = { version = "=1.10.2", path = "commons/honez-keyexpr", default-features = false }
+honez-link = { version = "=1.10.2", path = "io/honez-link" }
+honez-link-commons = { version = "=1.10.2", path = "io/honez-link-commons" }
+honez-link-quic = { version = "=1.10.2", path = "io/honez-links/honez-link-quic" }
+honez-link-quic_datagram = { version = "=1.10.2", path = "io/honez-links/honez-link-quic_datagram" }
+honez-link-serial = { version = "=1.10.2", path = "io/honez-links/honez-link-serial" }
+honez-link-tcp = { version = "=1.10.2", path = "io/honez-links/honez-link-tcp" }
+honez-link-tls = { version = "=1.10.2", path = "io/honez-links/honez-link-tls" }
+honez-link-udp = { version = "=1.10.2", path = "io/honez-links/honez-link-udp" }
+honez-link-unixpipe = { version = "=1.10.2", path = "io/honez-links/honez-link-unixpipe" }
+honez-link-unixsock_stream = { version = "=1.10.2", path = "io/honez-links/honez-link-unixsock_stream" }
+honez-link-vsock = { version = "=1.10.2", path = "io/honez-links/honez-link-vsock" }
+honez-link-ws = { version = "=1.10.2", path = "io/honez-links/honez-link-ws" }
+honez-macros = { version = "=1.10.2", path = "commons/honez-macros" }
+honez-plugin-trait = { version = "=1.10.2", path = "plugins/honez-plugin-trait", default-features = false }
+honez-protocol = { version = "=1.10.2", path = "commons/honez-protocol", default-features = false }
+honez-result = { version = "=1.10.2", path = "commons/honez-result", default-features = false }
+honez-runtime = { version = "=1.10.2", path = "commons/honez-runtime" }
+honez-shm = { version = "=1.10.2", path = "commons/honez-shm" }
+honez-stats = { version = "=1.10.2", path = "commons/honez-stats" }
+honez-sync = { version = "=1.10.2", path = "commons/honez-sync" }
+honez-task = { version = "=1.10.2", path = "commons/honez-task" }
+honez-test = { path = "commons/honez-test" }
+honez-transport = { version = "=1.10.2", path = "io/honez-transport", default-features = false }
+honez-uring = { version = "=1.10.2", path = "commons/honez-uring" }
+honez-util = { version = "=1.10.2", path = "commons/honez-util" }
+honez_backend_traits = { version = "=1.10.2", path = "plugins/honez-backend-traits", default-features = false }
 
 [profile.dev]
 debug = true

@@ -11,7 +11,7 @@
 // Contributors:
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
-use zenoh::{
+use honez::{
     shm::{AllocAlignment, MemoryLayout, PosixShmProviderBackend, ShmProviderBuilder},
     Wait,
 };

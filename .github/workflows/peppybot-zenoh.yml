@@ -35,7 +35,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
-      # zenohd takes its version from `git describe`: the build context keeps
+      # honezd takes its version from `git describe`: the build context keeps
       # `.git`, so the token must not stay in its configuration.
       - uses: actions/checkout@v7.0.1
         with:
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
       # `git describe` names an annotated tag on the commit: the tag of the
-      # release, in this checkout alone, makes zenohd say `v<version>-<n>`.
+      # release, in this checkout alone, makes honezd say `v<version>-<n>`.
       - name: Tag the checkout with the release
         env:
           RELEASE: ${{ needs.version.outputs.release }}

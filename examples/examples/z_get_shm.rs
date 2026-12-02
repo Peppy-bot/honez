@@ -14,22 +14,22 @@
 use std::time::Duration;
 
 use clap::Parser;
-use zenoh::{
+use honez::{
     query::{QueryTarget, Selector},
     shm::{BlockOn, GarbageCollect, ShmProviderBuilder},
     Config, Wait,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, selector, mut payload, target, timeout) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Creating POSIX SHM provider...");
     // Create SHM provider with default backend

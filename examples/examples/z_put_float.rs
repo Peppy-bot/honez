@@ -12,22 +12,22 @@
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 use clap::Parser;
-use zenoh::{key_expr::KeyExpr, Config};
-use zenoh_examples::CommonArgs;
-use zenoh_ext::z_serialize;
+use honez::{key_expr::KeyExpr, Config};
+use honez_examples::CommonArgs;
+use honez_ext::z_serialize;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, key_expr, payload) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Putting Float ('{key_expr}': '{payload}')...");
-    // you must have imported `zenoh_ext::ZBytesExt` to use `ZBytes::serialize`
+    // you must have imported `honez_ext::ZBytesExt` to use `ZBytes::serialize`
     session.put(&key_expr, z_serialize(&payload)).await.unwrap();
 
     session.close().await.unwrap();

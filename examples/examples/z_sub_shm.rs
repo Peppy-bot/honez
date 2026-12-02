@@ -15,19 +15,19 @@ use std::borrow::Cow;
 
 use clap::Parser;
 #[cfg(all(feature = "shared-memory", feature = "unstable"))]
-use zenoh::shm::zshmmut;
-use zenoh::{bytes::ZBytes, config::Config, key_expr::KeyExpr};
-use zenoh_examples::CommonArgs;
+use honez::shm::zshmmut;
+use honez::{bytes::ZBytes, config::Config, key_expr::KeyExpr};
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // Initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, key_expr) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Declaring Subscriber on '{}'...", key_expr);
     let subscriber = session.declare_subscriber(&key_expr).await.unwrap();

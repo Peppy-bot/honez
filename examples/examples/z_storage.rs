@@ -17,24 +17,24 @@ use std::collections::HashMap;
 
 use clap::Parser;
 use futures::select;
-use zenoh::{
+use honez::{
     key_expr::{keyexpr, KeyExpr},
     sample::{Sample, SampleKind},
     Config,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, key_expr, complete) = parse_args();
 
     let mut stored: HashMap<String, Sample> = HashMap::new();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Declaring Subscriber on '{key_expr}'...");
     let subscriber = session.declare_subscriber(&key_expr).await.unwrap();

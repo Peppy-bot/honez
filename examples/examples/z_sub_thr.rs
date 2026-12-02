@@ -14,8 +14,8 @@
 use std::time::Instant;
 
 use clap::Parser;
-use zenoh::{Config, Wait};
-use zenoh_examples::CommonArgs;
+use honez::{Config, Wait};
+use honez_examples::CommonArgs;
 
 struct Stats {
     round_count: usize,
@@ -69,11 +69,11 @@ impl Drop for Stats {
 
 fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, m, n) = parse_args();
 
-    let session = zenoh::open(config).wait().unwrap();
+    let session = honez::open(config).wait().unwrap();
 
     let key_expr = "test/thr";
 

@@ -12,7 +12,7 @@
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 
-use zenoh::key_expr::{
+use honez::key_expr::{
     format::{kedefine, keformat},
     keyexpr,
 };

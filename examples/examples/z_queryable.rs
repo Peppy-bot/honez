@@ -12,18 +12,18 @@
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 use clap::Parser;
-use zenoh::{key_expr::KeyExpr, Config};
-use zenoh_examples::CommonArgs;
+use honez::{key_expr::KeyExpr, Config};
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, key_expr, payload, complete) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Declaring Queryable on '{key_expr}'...");
     let queryable = session
@@ -31,7 +31,7 @@ async fn main() {
         // // By default queryable receives queries from a FIFO.
         // // Uncomment this line to use a ring channel instead.
         // // More information on the ring channel are available in the z_pull example.
-        // .with(zenoh::handlers::RingChannel::default())
+        // .with(honez::handlers::RingChannel::default())
         .complete(complete)
         .await
         .unwrap();

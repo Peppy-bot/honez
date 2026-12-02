@@ -5,7 +5,7 @@
 # features:
 #
 # - zenoh: zenoh with `test`, and the doctests of the workspace. On Linux, also
-#   zenoh with `uring`, and zenohd with no default features.
+#   zenoh with `uring`, and honezd with no default features.
 # - unstable: the workspace with `plugins`, `unstable` and `internal`.
 # - shm: the workspace with `shared-memory` and `unstable`, and on Linux
 #   `transport_unixpipe`.
@@ -81,17 +81,17 @@ jobs:
 
       - name: Test zenoh
         if: matrix.suite == 'zenoh'
-        run: $SUDO cargo nextest run -p zenoh -F test
+        run: $SUDO cargo nextest run -p honez -F test
       # io_uring and shared memory lock memory: on Linux, the tests that use
       # them run with no limit on the locked memory.
       - name: Test zenoh with io_uring
         if: matrix.suite == 'zenoh' && runner.os == 'Linux'
         run: |
           sudo prlimit --memlock=unlimited --pid=$$
-          cargo nextest run -p zenoh -F uring
-      - name: Test zenohd with no default features
+          cargo nextest run -p honez -F uring
+      - name: Test honezd with no default features
         if: matrix.suite == 'zenoh' && runner.os == 'Linux'
-        run: cargo nextest run -p zenohd --no-default-features
+        run: cargo nextest run -p honezd --no-default-features
       - name: Run the doctests
         if: matrix.suite == 'zenoh'
         run: $SUDO cargo test --doc
@@ -101,9 +101,9 @@ jobs:
         if: matrix.suite == 'unstable'
         run: |
           if [ "$RUNNER_OS" = Linux ]; then sudo prlimit --memlock=unlimited --pid=$$; fi
-          $SUDO cargo build -p zenoh-plugin-rest --lib
+          $SUDO cargo build -p honez-plugin-rest --lib
           $SUDO cargo nextest run --workspace \
-            --exclude zenoh-examples --exclude zenoh-plugin-example \
+            --exclude honez-examples --exclude honez-plugin-example \
             -F test,plugins,unstable,internal
 
       # test_default_features asserts the default features of zenoh, and
@@ -117,7 +117,7 @@ jobs:
             sudo prlimit --memlock=unlimited --pid=$$
           fi
           $SUDO cargo nextest run --workspace \
-            --exclude zenoh-examples --exclude zenoh-plugin-example \
+            --exclude honez-examples --exclude honez-plugin-example \
             -F "$features" \
             -E 'not (test(test_default_features) or test(test_adminspace_read))'
 

@@ -13,19 +13,19 @@
 //
 use clap::Parser;
 #[cfg(feature = "unstable")]
-use zenoh::sample::SampleKind;
-use zenoh::session::ZenohId;
-use zenoh_examples::CommonArgs;
+use honez::sample::SampleKind;
+use honez::session::ZenohId;
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let config = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     let info = session.info();
     println!("zid: {}", info.zid().await);
@@ -104,7 +104,7 @@ struct Args {
     common: CommonArgs,
 }
 
-fn parse_args() -> zenoh::Config {
+fn parse_args() -> honez::Config {
     let args = Args::parse();
     args.common.into()
 }

@@ -12,16 +12,16 @@
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 use clap::Parser;
-use zenoh::{bytes::ZBytes, qos::CongestionControl, shm::ShmProviderBuilder, Config, Wait};
-use zenoh_examples::CommonArgs;
+use honez::{bytes::ZBytes, qos::CongestionControl, shm::ShmProviderBuilder, Config, Wait};
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
     let (config, sm_size, size) = parse_args();
 
-    let z = zenoh::open(config).await.unwrap();
+    let z = honez::open(config).await.unwrap();
 
     // Create SHM provider with default backend
     // NOTE: For extended PosixShmProviderBackend API please check z_posix_shm_provider.rs

@@ -1,0 +1,53 @@
+#
+# Copyright (c) 2023 ZettaScale Technology
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Apache License, Version 2.0
+# which is available at https://www.apache.org/licenses/LICENSE-2.0.
+#
+# SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+#
+# Contributors:
+#   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
+#
+[package]
+authors = { workspace = true }
+edition = { workspace = true }
+name = "honez-plugin-example"
+publish = false
+rust-version = { workspace = true }
+version = { workspace = true }
+
+[features]
+default = ["dynamic_plugin"]
+dynamic_plugin = []
+
+[lib]
+# When auto-detecting the "example" plugin, `honezd` will look for a dynamic library named "honez_plugin_example"
+# `honezd` will expect the file to be named according to OS conventions:
+#   - libhonez_plugin_example.so on linux
+#   - libhonez_plugin_example.dylib on macOS
+#   - honez_plugin_example.dll on Windows
+name = "honez_plugin_example"
+# This crate type will make `cargo` output a dynamic library instead of a rust static library
+crate-type = ["cdylib"]
+
+[dependencies]
+futures = { workspace = true }
+git-version = { workspace = true }
+lazy_static = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+honez = { workspace = true, features = [
+  "default",
+  "internal",
+  "plugins",
+  "unstable",
+] }
+honez-plugin-trait = { workspace = true }
+honez-util = { workspace = true }
+
+[package.metadata.cargo-machete]
+ignored = ["git-version"]

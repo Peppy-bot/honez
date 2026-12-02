@@ -13,7 +13,7 @@
 //
 use std::collections::HashMap;
 
-use zenoh::bytes::ZBytes;
+use honez::bytes::ZBytes;
 
 fn main() {
     // Raw bytes
@@ -70,9 +70,9 @@ fn main() {
     // Corresponding encoding to be used in operations like `.put()`, `.reply()`, etc.
     // let encoding = Encoding::APPLICATION_PROTOBUF;
 
-    // zenoh-ext serialization
+    // honez-ext serialization
     {
-        use zenoh_ext::{z_deserialize, z_serialize};
+        use honez_ext::{z_deserialize, z_serialize};
 
         // Numeric types: u8, u16, u32, u128, i8, i16, i32, i128, f32, f64
         let input = 1234_u32;

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Smoke test of an image built from peppy-image/Dockerfile: zenohd starts, says
+# Smoke test of an image built from peppy-image/Dockerfile: honezd starts, says
 # which version it was built from, and loads its REST plugin. With <release>,
 # the version must be that release.
 # Usage: peppy-image/smoke.sh <image> [<release>]
@@ -10,12 +10,12 @@ port=${SMOKE_REST_PORT:-18000}
 
 version=$(docker run --rm "$image" --version | tail -n 1)
 case "$version" in
-  "zenohd v"*" built with rustc "*) ;;
+  "honezd v"*" built with rustc "*) ;;
   *) echo "smoke: unexpected version line: $version" >&2; exit 1 ;;
 esac
 if [ -n "$release" ]; then
   case "$version" in
-    "zenohd v$release built with rustc "*) ;;
+    "honezd v$release built with rustc "*) ;;
     *) echo "smoke: the version line does not name the release $release: $version" >&2; exit 1 ;;
   esac
 fi
@@ -37,7 +37,7 @@ id=$(docker run -d --read-only -p "127.0.0.1:$port:8000" \
 for _ in $(seq 1 30); do
   if answer=$(curl -sf "http://127.0.0.1:$port/@/local/router"); then
     case "$answer" in
-      *'"path":"/libzenoh_plugin_rest.so"'*) echo "smoke: the REST plugin answers"; exit 0 ;;
+      *'"path":"/libhonez_plugin_rest.so"'*) echo "smoke: the REST plugin answers"; exit 0 ;;
       *) echo "smoke: the router does not list the REST plugin: $answer" >&2; exit 1 ;;
     esac
   fi
