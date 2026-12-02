@@ -11,7 +11,7 @@
 // Contributors:
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
-use zenoh::{
+use honez::{
     bytes::ZBytes,
     shm::{zshmmut, ShmProviderBuilder, ZShm, ZShmMut},
     Wait,

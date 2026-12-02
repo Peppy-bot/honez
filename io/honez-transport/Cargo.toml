@@ -1,0 +1,105 @@
+#
+# Copyright (c) 2023 ZettaScale Technology
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Apache License, Version 2.0
+# which is available at https://www.apache.org/licenses/LICENSE-2.0.
+#
+# SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+#
+# Contributors:
+#   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
+#
+[package]
+authors = { workspace = true }
+categories = { workspace = true }
+description = "Internal crate for zenoh."
+edition = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+name = "honez-transport"
+repository = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[features]
+auth_pubkey = ["rsa", "transport_auth"]
+auth_usrpwd = ["transport_auth"]
+default = ["test", "transport_multilink"]
+shared-memory = [
+  "lockfree",
+  "static_init",
+  "honez-buffers/shared-memory",
+  "honez-codec/shared-memory",
+  "honez-protocol/shared-memory",
+  "honez-shm",
+  "honez-stats?/shared-memory",
+]
+stats = ["honez-stats"]
+test = []
+transport_auth = []
+transport_compression = []
+transport_multilink = ["auth_pubkey"]
+transport_quic = ["honez-link/transport_quic"]
+transport_quic_datagram = ["honez-link/transport_quic_datagram"]
+transport_serial = ["honez-link/transport_serial"]
+transport_tcp = ["honez-config/transport_tcp", "honez-link/transport_tcp"]
+transport_tls = ["honez-link/transport_tls"]
+transport_udp = ["honez-link/transport_udp"]
+transport_unixpipe = ["honez-link/transport_unixpipe"]
+transport_unixsock-stream = ["honez-link/transport_unixsock-stream"]
+transport_vsock = ["honez-link/transport_vsock"]
+transport_ws = ["honez-link/transport_ws"]
+unstable = ["honez-config/unstable", "honez-protocol/unstable"]
+uring = ["honez-link/uring", "honez-uring"]
+
+[dependencies]
+async-trait = { workspace = true }
+crossbeam-utils = { workspace = true }
+flume = { workspace = true }
+futures = { workspace = true }
+lazy_static = { workspace = true }
+lockfree = { workspace = true, optional = true }
+lz4_flex = { workspace = true }
+rand = { workspace = true, features = ["default"] }
+ringbuffer-spsc = { workspace = true }
+rsa = { workspace = true, optional = true }
+serde = { workspace = true, features = ["default"] }
+sha3 = { workspace = true }
+static_init = { workspace = true, optional = true }
+tokio = { workspace = true, features = [
+  "fs",
+  "io-util",
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+tokio-util = { workspace = true, features = ["rt"] }
+tracing = { workspace = true }
+honez-buffers = { workspace = true }
+honez-codec = { workspace = true }
+honez-config = { workspace = true }
+honez-core = { workspace = true }
+honez-crypto = { workspace = true }
+honez-link = { workspace = true }
+honez-link-commons = { workspace = true }
+honez-protocol = { workspace = true }
+honez-result = { workspace = true }
+honez-runtime = { workspace = true }
+honez-shm = { workspace = true, optional = true }
+honez-stats = { workspace = true, optional = true }
+honez-sync = { workspace = true }
+honez-task = { workspace = true }
+honez-uring = { workspace = true, optional = true }
+honez-util = { workspace = true }
+
+[dev-dependencies]
+quinn = { workspace = true }
+rustls = { workspace = true }
+honez-protocol = { workspace = true, features = ["test"] }
+honez-test = { workspace = true }
+honez-util = { workspace = true }

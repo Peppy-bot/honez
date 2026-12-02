@@ -28,24 +28,24 @@ This repository contains the following elements:
   are bindings to this Rust implementation, except for the pure-C
   [zenoh-pico](https://github.com/eclipse-zenoh/zenoh-pico) (see the "Language Support" section below).
 
-* [zenoh-ext](zenoh-ext) Rust crate
+* [honez-ext](honez-ext) Rust crate
 
   This crate contains extended components of Zenoh:
   * `AdvancedPublisher` / `AdvancedSubscriber` - APIs for sending/receiving data with advanced delivery guarantees.
   * Data serialization support. This serialization is lightweight and universal for all `zenoh` bindings, which simplifies interoperability.
 
-* [zenohd](zenohd) router binary
+* [honezd](honezd) router binary
 
   The Zenoh router is a standalone daemon used to support Zenoh network infrastructure.
 
 * [plugins](plugins)
 
-  The crates related to plugin support in `zenohd`.
+  The crates related to plugin support in `honezd`.
 
 * [commons](commons)
 
   The internal crates used by `zenoh`. These crates are not intended to be imported directly, and their public APIs can be changed at any time.
-  Stable APIs are provided by `zenoh` and `zenoh-ext` only.
+  Stable APIs are provided by `zenoh` and `honez-ext` only.
 
 * [examples](examples)
 
@@ -68,7 +68,7 @@ rustup update
 
 Zenoh can be successfully compiled with Rust stable (>= 1.75.0), but some of its dependencies may require
 newer Rust versions. The `zenoh` crate itself doesn't lock its dependencies with "=" to avoid conflicts.
-Instead, we provide the [zenoh-pinned-deps-1-75](commons/zenoh-pinned-deps-1-75) crate
+Instead, we provide the [honez-pinned-deps-1-75](commons/honez-pinned-deps-1-75) crate
 with `zenoh` dependencies locked to Rust 1.75-compatible versions.
 
 To build Zenoh, simply type the command below after having followed the previous instructions:
@@ -110,14 +110,14 @@ cargo run --example z_get
 
 ## Zenohd Router and Plugins
 
-The [zenohd](zenohd) router can be run with the command `cargo run` or from `target/release/zenohd`. When running with Cargo, use `--` to pass command line arguments to `zenohd`:
+The [honezd](honezd) router can be run with the command `cargo run` or from `target/release/honezd`. When running with Cargo, use `--` to pass command line arguments to `honezd`:
 
 ```bash
 cargo run -- --config DEFAULT_CONFIG.json5
 ```
 
 The router's purpose is to support Zenoh network infrastructure and provide additional services using [plugins](plugins).
-See more details and a directory of available plugins in the [zenohd](zenohd) readme.
+See more details and a directory of available plugins in the [honezd](honezd) readme.
 
 # Language Support
 
@@ -129,7 +129,7 @@ See more details and a directory of available plugins in the [zenohd](zenohd) re
 * **Python** - [zenoh-python](https://github.com/eclipse-zenoh/zenoh-python)
 * **Kotlin** - [zenoh-kotlin](https://github.com/eclipse-zenoh/zenoh-kotlin)
 * **Java** - [zenoh-java](https://github.com/eclipse-zenoh/zenoh-java)
-* **TypeScript** - [zenoh-ts](https://github.com/eclipse-zenoh/zenoh-ts) - WebSocket client for the plugin in [zenohd](zenohd)
+* **TypeScript** - [zenoh-ts](https://github.com/eclipse-zenoh/zenoh-ts) - WebSocket client for the plugin in [honezd](honezd)
 * **Go** - [zenoh-go](https://github.com/eclipse-zenoh/zenoh-go)
 
 # Troubleshooting

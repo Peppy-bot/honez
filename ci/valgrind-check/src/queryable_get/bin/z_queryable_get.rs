@@ -13,7 +13,7 @@
 //
 use std::{convert::TryFrom, time::Duration};
 
-use zenoh::{
+use honez::{
     config::Config,
     key_expr::KeyExpr,
     query::{QueryTarget, Selector},
@@ -21,20 +21,20 @@ use zenoh::{
 
 #[tokio::main]
 async fn main() {
-    let _z = zenoh_runtime::ZRuntimePoolGuard;
-    zenoh_util::init_log_test();
+    let _z = honez_runtime::ZRuntimePoolGuard;
+    honez_util::init_log_test();
 
     let queryable_key_expr = KeyExpr::try_from("test/valgrind/data").unwrap();
     let get_selector = Selector::try_from("test/valgrind/**").unwrap();
 
     println!("Declaring Queryable on '{queryable_key_expr}'...");
-    let queryable_session = zenoh::open(Config::default()).await.unwrap();
+    let queryable_session = honez::open(Config::default()).await.unwrap();
     let _queryable = queryable_session
         .declare_queryable(queryable_key_expr.clone())
         .callback(move |query| {
             println!(">> Handling query '{}'", query.selector());
             let queryable_key_expr = queryable_key_expr.clone();
-            zenoh_runtime::ZRuntime::Application.block_in_place(async move {
+            honez_runtime::ZRuntime::Application.block_in_place(async move {
                 query
                     .reply(queryable_key_expr, query.payload().unwrap().clone())
                     .await
@@ -46,7 +46,7 @@ async fn main() {
         .unwrap();
 
     println!("Declaring Get session for '{get_selector}'...");
-    let get_session = zenoh::open(Config::default()).await.unwrap();
+    let get_session = honez::open(Config::default()).await.unwrap();
 
     for idx in 0..5 {
         tokio::time::sleep(Duration::from_secs(1)).await;

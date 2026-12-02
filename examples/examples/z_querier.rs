@@ -14,20 +14,20 @@
 use std::time::Duration;
 
 use clap::Parser;
-use zenoh::{
+use honez::{
     query::{QueryTarget, Selector},
     Config,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 #[tokio::main]
 async fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
     let (config, selector, payload, target, timeout, add_matching_listener) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Declaring Querier on '{}'...", selector.key_expr());
     let querier = session
@@ -64,7 +64,7 @@ async fn main() {
             // // By default get receives replies from a FIFO.
             // // Uncomment this line to use a ring channel instead.
             // // More information on the ring channel are available in the z_pull example.
-            // .with(zenoh::handlers::RingChannel::default())
+            // .with(honez::handlers::RingChannel::default())
             // Refer to z_bytes.rs to see how to serialize different types of message
             .payload(buf)
             .parameters(params)

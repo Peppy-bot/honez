@@ -15,16 +15,16 @@
 use std::convert::TryInto;
 
 use clap::Parser;
-use zenoh::{
+use honez::{
     bytes::ZBytes,
     qos::{CongestionControl, Priority},
     Wait,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 fn main() {
     // initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
     let args = Args::parse();
 
     let mut prio = Priority::DEFAULT;
@@ -39,7 +39,7 @@ fn main() {
         .collect::<Vec<u8>>()
         .into();
 
-    let session = zenoh::open(args.common).wait().unwrap();
+    let session = honez::open(args.common).wait().unwrap();
 
     let publisher = session
         .declare_publisher("test/thr")

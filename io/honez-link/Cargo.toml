@@ -1,0 +1,69 @@
+#
+# Copyright (c) 2023 ZettaScale Technology
+#
+# This program and the accompanying materials are made available under the
+# terms of the Eclipse Public License 2.0 which is available at
+# http://www.eclipse.org/legal/epl-2.0, or the Apache License, Version 2.0
+# which is available at https://www.apache.org/licenses/LICENSE-2.0.
+#
+# SPDX-License-Identifier: EPL-2.0 OR Apache-2.0
+#
+# Contributors:
+#   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
+#
+[package]
+authors = { workspace = true }
+categories = { workspace = true }
+description = "Internal crate for zenoh."
+edition = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+name = "honez-link"
+repository = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[features]
+transport_quic = ["honez-link-quic"]
+transport_quic_datagram = ["honez-link-quic_datagram"]
+transport_serial = ["honez-link-serial"]
+transport_tcp = ["honez-config/transport_tcp", "honez-link-tcp"]
+transport_tls = ["honez-link-tls"]
+transport_udp = ["honez-link-udp"]
+transport_unixpipe = [
+  "honez-link-unixpipe",
+  "honez-link-unixpipe/transport_unixpipe",
+]
+transport_unixsock-stream = ["honez-link-unixsock_stream"]
+transport_vsock = ["honez-link-vsock"]
+transport_ws = ["honez-link-ws"]
+uring = [
+  "honez-link-commons/uring",
+  "honez-link-quic/uring",
+  "honez-link-quic_datagram/uring",
+  "honez-link-serial/uring",
+  "honez-link-tcp/uring",
+  "honez-link-tls/uring",
+  "honez-link-udp/uring",
+  "honez-link-unixpipe/uring",
+  "honez-link-unixsock_stream/uring",
+  "honez-link-vsock/uring",
+  "honez-link-ws/uring",
+]
+
+[dependencies]
+honez-config = { workspace = true }
+honez-link-commons = { workspace = true }
+honez-link-quic = { workspace = true, optional = true }
+honez-link-quic_datagram = { workspace = true, optional = true }
+honez-link-serial = { workspace = true, optional = true }
+honez-link-tcp = { workspace = true, optional = true }
+honez-link-tls = { workspace = true, optional = true }
+honez-link-udp = { workspace = true, optional = true }
+honez-link-unixpipe = { workspace = true, optional = true }
+honez-link-unixsock_stream = { workspace = true, optional = true }
+honez-link-vsock = { workspace = true, optional = true }
+honez-link-ws = { workspace = true, optional = true }
+honez-protocol = { workspace = true }
+honez-result = { workspace = true }

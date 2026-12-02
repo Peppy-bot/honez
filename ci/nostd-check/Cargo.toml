@@ -19,15 +19,15 @@ edition = "2021"
 homepage = "http://zenoh.io"
 license = "EPL-2.0 OR Apache-2.0"
 name = "nostd-check"
-repository = "https://github.com/eclipse-zenoh/zenoh"
+repository = "https://github.com/Peppy-bot/honez"
 version = "0.1.0"
 
 [dependencies]
 getrandom = { version = "0.2.8", features = ["custom"] }
 linked_list_allocator = "0.10.5"
-zenoh-buffers = { path = "../../commons/zenoh-buffers/", default-features = false }
-zenoh-codec = { path = "../../commons/zenoh-codec/", default-features = false }
-zenoh-protocol = { path = "../../commons/zenoh-protocol/", default-features = false }
+honez-buffers = { path = "../../commons/honez-buffers/", default-features = false }
+honez-codec = { path = "../../commons/honez-codec/", default-features = false }
+honez-protocol = { path = "../../commons/honez-protocol/", default-features = false }
 
 
 [[bin]]
@@ -35,4 +35,4 @@ name = "nostd_check"
 path = "src/bin/nostd_check.rs"
 
 [package.metadata.cargo-machete]
-ignored = ["zenoh-buffers", "zenoh-codec", "zenoh-protocol"]
+ignored = ["honez-buffers", "honez-codec", "honez-protocol"]

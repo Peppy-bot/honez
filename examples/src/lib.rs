@@ -4,7 +4,7 @@
 //!
 
 use serde_json::json;
-use zenoh::{config::WhatAmI, Config};
+use honez::{config::WhatAmI, Config};
 
 #[derive(clap::Parser, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct CommonArgs {

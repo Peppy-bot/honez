@@ -14,18 +14,18 @@
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use zenoh::{
+use honez::{
     bytes::ZBytes, key_expr::keyexpr, qos::CongestionControl, shm::ShmProviderBuilder, Config, Wait,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 fn main() {
     // Initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, warmup, size, n) = parse_args();
 
-    let session = zenoh::open(config).wait().unwrap();
+    let session = honez::open(config).wait().unwrap();
 
     // The key expression to publish data on
     let key_expr_ping = keyexpr::new("test/ping").unwrap();

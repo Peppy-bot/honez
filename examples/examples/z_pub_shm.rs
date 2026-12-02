@@ -12,22 +12,22 @@
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 use clap::Parser;
-use zenoh::{
+use honez::{
     key_expr::KeyExpr,
     shm::{BlockOn, GarbageCollect, ShmProviderBuilder},
     Config, Wait,
 };
-use zenoh_examples::CommonArgs;
+use honez_examples::CommonArgs;
 
 #[tokio::main]
-async fn main() -> zenoh::Result<()> {
+async fn main() -> honez::Result<()> {
     // Initiate logging
-    zenoh::init_log_from_env_or("error");
+    honez::init_log_from_env_or("error");
 
     let (config, path, payload) = parse_args();
 
     println!("Opening session...");
-    let session = zenoh::open(config).await.unwrap();
+    let session = honez::open(config).await.unwrap();
 
     println!("Creating POSIX SHM provider...");
     // Create SHM provider with default backend

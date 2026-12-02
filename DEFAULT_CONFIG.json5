@@ -841,7 +841,7 @@
   //    /// Directories where plugins configured by name should be looked for. Plugins configured by __path__ are not subject to lookup.
   //    /// Directories are specified as object with fields `kind` and `value` is accepted.
   //    ///   1. If `kind` is `current_exe_parent`, then the parent of the current executable's directory is searched and `value` should be `null`.
-  //    ///      In Bash notation, `{ "kind": "current_exe_parent" }` equals `$(dirname $(which zenohd))` while `"."` equals `$PWD`.
+  //    ///      In Bash notation, `{ "kind": "current_exe_parent" }` equals `$(dirname $(which honezd))` while `"."` equals `$PWD`.
   //    ///   2. If `kind` is `path`, then `value` is interpreted as a filesystem path. Simply supplying a string instead of a object is equivalent to this.
   //    /// If `enabled: true` and `search_dirs` is not specified then `search_dirs` falls back to the default value:
   //    search_dirs: [{ "kind": "current_exe_parent" }, ".", "~/.zenoh/lib", "/opt/homebrew/lib", "/usr/local/lib", "/usr/lib"],
@@ -849,7 +849,7 @@
   //  /// Plugins are only loaded if `plugins_loading: { enabled: true }` and present in the configuration when starting.
   //  /// Once loaded, they may react to changes in the configuration made through the zenoh instance's adminspace.
   //  plugins: {
-  //    /// If no `__path__` is given to a plugin, zenohd will automatically search for a shared library matching the plugin's name (here, `libzenoh_plugin_rest.so` would be searched for on linux)
+  //    /// If no `__path__` is given to a plugin, honezd will automatically search for a shared library matching the plugin's name (here, `libhonez_plugin_rest.so` would be searched for on linux)
   //
   //    /// Plugin settings may contain field `__config__`
   //    /// - If `__config__` is specified, it's content is merged into plugin configuration
@@ -861,10 +861,10 @@
   //
   //    /// Configure the REST API plugin
   //    rest: {
-  //      /// Setting this option to true allows zenohd to panic should it detect issues with this plugin. Setting it to false politely asks the plugin not to panic.
+  //      /// Setting this option to true allows honezd to panic should it detect issues with this plugin. Setting it to false politely asks the plugin not to panic.
   //      __required__: true, // defaults to false
   //      /// load configuration from the file
-  //      __config__: "./plugins/zenoh-plugin-rest/config.json5",
+  //      __config__: "./plugins/honez-plugin-rest/config.json5",
   //      /// http port to answer to rest requests
   //      http_port: 8000,
   //      /// The number of worker thread in TOKIO runtime (default: 2)
@@ -877,10 +877,10 @@
   //
   //    /// Configure the storage manager plugin
   //    storage_manager: {
-  //      /// When a path is present, automatic search is disabled, and zenohd will instead select the first path which manages to load.
+  //      /// When a path is present, automatic search is disabled, and honezd will instead select the first path which manages to load.
   //      __path__: [
-  //        "./target/release/libzenoh_plugin_storage_manager.so",
-  //        "./target/release/libzenoh_plugin_storage_manager.dylib",
+  //        "./target/release/libhonez_plugin_storage_manager.so",
+  //        "./target/release/libhonez_plugin_storage_manager.dylib",
   //      ],
   //      /// Directories where plugins configured by name should be looked for. Plugins configured by __path__ are not subject to lookup
   //      backend_search_dirs: [],
@@ -986,10 +986,10 @@
   // /// Plugin configuration example using `__config__` property
   // plugins: {
   //   rest: {
-  //     __config__: "./plugins/zenoh-plugin-rest/config.json5",
+  //     __config__: "./plugins/honez-plugin-rest/config.json5",
   //   },
   //   storage_manager: {
-  //     __config__: "./plugins/zenoh-plugin-storage-manager/config.json5",
+  //     __config__: "./plugins/honez-plugin-storage-manager/config.json5",
   //   }
   // },
 }

@@ -13,22 +13,22 @@
 //
 use std::time::Duration;
 
-use zenoh::{config::Config, key_expr::KeyExpr};
+use honez::{config::Config, key_expr::KeyExpr};
 
 #[tokio::main]
 async fn main() {
-    let _z = zenoh_runtime::ZRuntimePoolGuard;
-    zenoh_util::init_log_test();
+    let _z = honez_runtime::ZRuntimePoolGuard;
+    honez_util::init_log_test();
 
     let pub_key_expr = KeyExpr::try_from("test/valgrind/data").unwrap();
     let sub_key_expr = KeyExpr::try_from("test/valgrind/**").unwrap();
 
     println!("Declaring Publisher on '{pub_key_expr}'...");
-    let pub_session = zenoh::open(Config::default()).await.unwrap();
+    let pub_session = honez::open(Config::default()).await.unwrap();
     let publisher = pub_session.declare_publisher(&pub_key_expr).await.unwrap();
 
     println!("Declaring Subscriber on '{sub_key_expr}'...");
-    let sub_session = zenoh::open(Config::default()).await.unwrap();
+    let sub_session = honez::open(Config::default()).await.unwrap();
     let _subscriber = sub_session
         .declare_subscriber(&sub_key_expr)
         .callback(|sample| {

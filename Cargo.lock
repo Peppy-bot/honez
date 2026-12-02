@@ -4912,7 +4912,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "zenoh"
+name = "honez"
 version = "1.10.2"
 dependencies = [
  "ahash",
@@ -4948,73 +4948,73 @@ dependencies = [
  "tracing-tunnel",
  "uhlc",
  "vec_map",
- "zenoh-buffers",
- "zenoh-codec",
- "zenoh-collections",
- "zenoh-config",
- "zenoh-core",
- "zenoh-keyexpr",
- "zenoh-link",
- "zenoh-link-commons",
- "zenoh-macros",
- "zenoh-plugin-trait",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
- "zenoh-shm",
- "zenoh-stats",
- "zenoh-sync",
- "zenoh-task",
- "zenoh-test",
- "zenoh-transport",
- "zenoh-util",
+ "honez-buffers",
+ "honez-codec",
+ "honez-collections",
+ "honez-config",
+ "honez-core",
+ "honez-keyexpr",
+ "honez-link",
+ "honez-link-commons",
+ "honez-macros",
+ "honez-plugin-trait",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
+ "honez-shm",
+ "honez-stats",
+ "honez-sync",
+ "honez-task",
+ "honez-test",
+ "honez-transport",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-backend-example"
+name = "honez-backend-example"
 version = "1.10.2"
 dependencies = [
  "async-trait",
  "git-version",
  "serde_json",
  "tokio",
- "zenoh",
- "zenoh-plugin-trait",
- "zenoh-util",
- "zenoh_backend_traits",
+ "honez",
+ "honez-plugin-trait",
+ "honez-util",
+ "honez_backend_traits",
 ]
 
 [[package]]
-name = "zenoh-buffers"
+name = "honez-buffers"
 version = "1.10.2"
 dependencies = [
  "rand 0.8.8",
- "zenoh-collections",
+ "honez-collections",
 ]
 
 [[package]]
-name = "zenoh-codec"
+name = "honez-codec"
 version = "1.10.2"
 dependencies = [
  "criterion",
  "rand 0.8.8",
  "tracing",
  "uhlc",
- "zenoh-buffers",
- "zenoh-protocol",
- "zenoh-shm",
- "zenoh-util",
+ "honez-buffers",
+ "honez-protocol",
+ "honez-shm",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-collections"
+name = "honez-collections"
 version = "1.10.2"
 dependencies = [
  "ahash",
 ]
 
 [[package]]
-name = "zenoh-config"
+name = "honez-config"
 version = "1.10.2"
 dependencies = [
  "json5",
@@ -5029,26 +5029,26 @@ dependencies = [
  "tracing",
  "uhlc",
  "validated_struct",
- "zenoh-core",
- "zenoh-keyexpr",
- "zenoh-macros",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-util",
+ "honez-core",
+ "honez-keyexpr",
+ "honez-macros",
+ "honez-protocol",
+ "honez-result",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-core"
+name = "honez-core"
 version = "1.10.2"
 dependencies = [
  "lazy_static",
  "tokio",
- "zenoh-result",
- "zenoh-runtime",
+ "honez-result",
+ "honez-runtime",
 ]
 
 [[package]]
-name = "zenoh-crypto"
+name = "honez-crypto"
 version = "1.10.2"
 dependencies = [
  "aes",
@@ -5056,11 +5056,11 @@ dependencies = [
  "rand 0.8.8",
  "rand_chacha",
  "sha3",
- "zenoh-result",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-examples"
+name = "honez-examples"
 version = "1.10.2"
 dependencies = [
  "clap",
@@ -5071,12 +5071,12 @@ dependencies = [
  "serde_json",
  "tokio",
  "which",
- "zenoh",
- "zenoh-ext",
+ "honez",
+ "honez-ext",
 ]
 
 [[package]]
-name = "zenoh-ext"
+name = "honez-ext"
 version = "1.10.2"
 dependencies = [
  "bincode",
@@ -5090,28 +5090,28 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uhlc",
- "zenoh",
- "zenoh-config",
- "zenoh-macros",
- "zenoh-test",
- "zenoh-util",
+ "honez",
+ "honez-config",
+ "honez-macros",
+ "honez-test",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-ext-examples"
+name = "honez-ext-examples"
 version = "1.10.2"
 dependencies = [
  "clap",
  "futures",
  "tokio",
- "zenoh",
- "zenoh-config",
- "zenoh-examples",
- "zenoh-ext",
+ "honez",
+ "honez-config",
+ "honez-examples",
+ "honez-ext",
 ]
 
 [[package]]
-name = "zenoh-keyexpr"
+name = "honez-keyexpr"
 version = "1.10.2"
 dependencies = [
  "ahash",
@@ -5125,31 +5125,31 @@ dependencies = [
  "serde",
  "test-case",
  "token-cell",
- "zenoh-result",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-link"
+name = "honez-link"
 version = "1.10.2"
 dependencies = [
- "zenoh-config",
- "zenoh-link-commons",
- "zenoh-link-quic",
- "zenoh-link-quic_datagram",
- "zenoh-link-serial",
- "zenoh-link-tcp",
- "zenoh-link-tls",
- "zenoh-link-udp",
- "zenoh-link-unixpipe",
- "zenoh-link-unixsock_stream",
- "zenoh-link-vsock",
- "zenoh-link-ws",
- "zenoh-protocol",
- "zenoh-result",
+ "honez-config",
+ "honez-link-commons",
+ "honez-link-quic",
+ "honez-link-quic_datagram",
+ "honez-link-serial",
+ "honez-link-tcp",
+ "honez-link-tls",
+ "honez-link-udp",
+ "honez-link-unixpipe",
+ "honez-link-unixsock_stream",
+ "honez-link-vsock",
+ "honez-link-ws",
+ "honez-protocol",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-link-commons"
+name = "honez-link-commons"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5173,33 +5173,33 @@ dependencies = [
  "tracing",
  "webpki-roots",
  "x509-parser",
- "zenoh-buffers",
- "zenoh-codec",
- "zenoh-config",
- "zenoh-core",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
- "zenoh-util",
+ "honez-buffers",
+ "honez-codec",
+ "honez-config",
+ "honez-core",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-link-quic"
+name = "honez-link-quic"
 version = "1.10.2"
 dependencies = [
  "async-trait",
  "rustls-webpki",
  "time",
  "tracing",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-link-quic_datagram",
- "zenoh-protocol",
- "zenoh-result",
+ "honez-core",
+ "honez-link-commons",
+ "honez-link-quic_datagram",
+ "honez-protocol",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-link-quic_datagram"
+name = "honez-link-quic_datagram"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5207,14 +5207,14 @@ dependencies = [
  "time",
  "tokio-util",
  "tracing",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-link-serial"
+name = "honez-link-serial"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5223,15 +5223,15 @@ dependencies = [
  "tracing",
  "uuid",
  "z-serial",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
 ]
 
 [[package]]
-name = "zenoh-link-tcp"
+name = "honez-link-tcp"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5239,15 +5239,15 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "zenoh-config",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
+ "honez-config",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-link-tls"
+name = "honez-link-tls"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5267,15 +5267,15 @@ dependencies = [
  "tracing",
  "webpki-roots",
  "x509-parser",
- "zenoh-config",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
+ "honez-config",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-link-udp"
+name = "honez-link-udp"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5285,18 +5285,18 @@ dependencies = [
  "tokio-util",
  "tracing",
  "windows-sys 0.61.2",
- "zenoh-buffers",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-link-quic_datagram",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-sync",
- "zenoh-util",
+ "honez-buffers",
+ "honez-core",
+ "honez-link-commons",
+ "honez-link-quic_datagram",
+ "honez-protocol",
+ "honez-result",
+ "honez-sync",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-link-unixpipe"
+name = "honez-link-unixpipe"
 version = "1.10.2"
 dependencies = [
  "advisory-lock",
@@ -5307,16 +5307,16 @@ dependencies = [
  "tokio-util",
  "tracing",
  "unix-named-pipe",
- "zenoh-config",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
+ "honez-config",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
 ]
 
 [[package]]
-name = "zenoh-link-unixsock_stream"
+name = "honez-link-unixsock_stream"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5325,15 +5325,15 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
 ]
 
 [[package]]
-name = "zenoh-link-vsock"
+name = "honez-link-vsock"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5342,15 +5342,15 @@ dependencies = [
  "tokio-util",
  "tokio-vsock",
  "tracing",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
 ]
 
 [[package]]
-name = "zenoh-link-ws"
+name = "honez-link-ws"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5360,26 +5360,26 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
- "zenoh-core",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
- "zenoh-util",
+ "honez-core",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-macros"
+name = "honez-macros"
 version = "1.10.2"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
- "zenoh-keyexpr",
+ "honez-keyexpr",
 ]
 
 [[package]]
-name = "zenoh-plugin-example"
+name = "honez-plugin-example"
 version = "1.10.2"
 dependencies = [
  "futures",
@@ -5388,13 +5388,13 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
- "zenoh",
- "zenoh-plugin-trait",
- "zenoh-util",
+ "honez",
+ "honez-plugin-trait",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-plugin-rest"
+name = "honez-plugin-rest"
 version = "1.10.2"
 dependencies = [
  "axum",
@@ -5414,13 +5414,13 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
- "zenoh",
- "zenoh-plugin-trait",
- "zenoh-test",
+ "honez",
+ "honez-plugin-trait",
+ "honez-test",
 ]
 
 [[package]]
-name = "zenoh-plugin-storage-manager"
+name = "honez-plugin-storage-manager"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5440,14 +5440,14 @@ dependencies = [
  "uhlc",
  "uuid",
  "xxhash-rust",
- "zenoh",
- "zenoh-plugin-trait",
- "zenoh-util",
- "zenoh_backend_traits",
+ "honez",
+ "honez-plugin-trait",
+ "honez-util",
+ "honez_backend_traits",
 ]
 
 [[package]]
-name = "zenoh-plugin-trait"
+name = "honez-plugin-trait"
 version = "1.10.2"
 dependencies = [
  "git-version",
@@ -5455,15 +5455,15 @@ dependencies = [
  "serde",
  "stabby",
  "tracing",
- "zenoh-config",
- "zenoh-keyexpr",
- "zenoh-macros",
- "zenoh-result",
- "zenoh-util",
+ "honez-config",
+ "honez-keyexpr",
+ "honez-macros",
+ "honez-result",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-protocol"
+name = "honez-protocol"
 version = "1.10.2"
 dependencies = [
  "const_format",
@@ -5472,21 +5472,21 @@ dependencies = [
  "serde",
  "serde_json",
  "uhlc",
- "zenoh-buffers",
- "zenoh-keyexpr",
- "zenoh-macros",
- "zenoh-result",
+ "honez-buffers",
+ "honez-keyexpr",
+ "honez-macros",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-result"
+name = "honez-result"
 version = "1.10.2"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
-name = "zenoh-runtime"
+name = "honez-runtime"
 version = "1.10.2"
 dependencies = [
  "lazy_static",
@@ -5494,12 +5494,12 @@ dependencies = [
  "serde",
  "tokio",
  "tracing",
- "zenoh-macros",
- "zenoh-result",
+ "honez-macros",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-shm"
+name = "honez-shm"
 version = "1.10.2"
 dependencies = [
  "advisory-lock",
@@ -5522,64 +5522,64 @@ dependencies = [
  "tracing",
  "win-sys",
  "winapi",
- "zenoh-buffers",
- "zenoh-core",
- "zenoh-macros",
- "zenoh-result",
+ "honez-buffers",
+ "honez-core",
+ "honez-macros",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-stats"
+name = "honez-stats"
 version = "1.10.2"
 dependencies = [
  "ahash",
  "prometheus-client",
  "serde_json",
  "smallvec",
- "zenoh-keyexpr",
- "zenoh-protocol",
+ "honez-keyexpr",
+ "honez-protocol",
 ]
 
 [[package]]
-name = "zenoh-sync"
+name = "honez-sync"
 version = "1.10.2"
 dependencies = [
  "arc-swap",
  "event-listener",
  "futures",
  "tokio",
- "zenoh-buffers",
- "zenoh-collections",
- "zenoh-core",
- "zenoh-result",
+ "honez-buffers",
+ "honez-collections",
+ "honez-core",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh-task"
+name = "honez-task"
 version = "1.10.2"
 dependencies = [
  "futures",
  "tokio",
  "tokio-util",
  "tracing",
- "zenoh-core",
- "zenoh-runtime",
+ "honez-core",
+ "honez-runtime",
 ]
 
 [[package]]
-name = "zenoh-test"
+name = "honez-test"
 version = "1.10.2"
 dependencies = [
  "tokio",
- "zenoh",
- "zenoh-config",
- "zenoh-core",
- "zenoh-link",
- "zenoh-protocol",
+ "honez",
+ "honez-config",
+ "honez-core",
+ "honez-link",
+ "honez-protocol",
 ]
 
 [[package]]
-name = "zenoh-transport"
+name = "honez-transport"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5600,27 +5600,27 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "zenoh-buffers",
- "zenoh-codec",
- "zenoh-config",
- "zenoh-core",
- "zenoh-crypto",
- "zenoh-link",
- "zenoh-link-commons",
- "zenoh-protocol",
- "zenoh-result",
- "zenoh-runtime",
- "zenoh-shm",
- "zenoh-stats",
- "zenoh-sync",
- "zenoh-task",
- "zenoh-test",
- "zenoh-uring",
- "zenoh-util",
+ "honez-buffers",
+ "honez-codec",
+ "honez-config",
+ "honez-core",
+ "honez-crypto",
+ "honez-link",
+ "honez-link-commons",
+ "honez-protocol",
+ "honez-result",
+ "honez-runtime",
+ "honez-shm",
+ "honez-stats",
+ "honez-sync",
+ "honez-task",
+ "honez-test",
+ "honez-uring",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-uring"
+name = "honez-uring"
 version = "1.10.2"
 dependencies = [
  "atomic-queue",
@@ -5632,15 +5632,15 @@ dependencies = [
  "test-case",
  "tokio",
  "tracing",
- "zenoh-buffers",
- "zenoh-core",
- "zenoh-result",
- "zenoh-runtime",
- "zenoh-util",
+ "honez-buffers",
+ "honez-core",
+ "honez-result",
+ "honez-runtime",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenoh-util"
+name = "honez-util"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5660,12 +5660,12 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "winapi",
- "zenoh-core",
- "zenoh-result",
+ "honez-core",
+ "honez-result",
 ]
 
 [[package]]
-name = "zenoh_backend_traits"
+name = "honez_backend_traits"
 version = "1.10.2"
 dependencies = [
  "async-trait",
@@ -5674,14 +5674,14 @@ dependencies = [
  "either",
  "schemars 1.2.2",
  "serde_json",
- "zenoh",
- "zenoh-plugin-trait",
- "zenoh-result",
- "zenoh-util",
+ "honez",
+ "honez-plugin-trait",
+ "honez-result",
+ "honez-util",
 ]
 
 [[package]]
-name = "zenohd"
+name = "honezd"
 version = "1.10.2"
 dependencies = [
  "clap",
@@ -5693,9 +5693,9 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "zenoh",
- "zenoh-config",
- "zenoh-util",
+ "honez",
+ "honez-config",
+ "honez-util",
 ]
 
 [[package]]
