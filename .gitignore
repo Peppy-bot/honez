@@ -37,3 +37,6 @@ ci/valgrind-check/*.log
 **/fuzz/artifacts
 **/fuzz/corpus
 **/fuzz/coverage
+
+# The bytecode of the scripts of the fork (honez-rename/)
+__pycache__/
