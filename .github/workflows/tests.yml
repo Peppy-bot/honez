@@ -12,8 +12,9 @@
 #
 # The job `leaks` runs ci/valgrind-check on Linux. The job `rename` runs the
 # tests of honez-rename/rename_to_honez.py, and the script with `--check`: the
-# tree has no zenoh name to rename (PEPPY.md). The job `all` passes only when
-# all the others pass. The ruleset "Pull requests into main pass the
+# tree has no zenoh name to rename (PEPPY.md). The job `lockfile` verifies the
+# lockfile of the actions, and checks the workflow OpenCodeReview. The job `all`
+# passes only when all the others pass. The ruleset "Pull requests into main pass the
 # tests" of the repository requires the check `all` for a merge into main: a
 # new name of the job needs the same name in the ruleset.
 name: tests
@@ -158,10 +159,35 @@ jobs:
       - name: Require a tree with no zenoh name to rename
         run: python3 honez-rename/rename_to_honez.py --check
 
+  # The lockfile, .github/workflows/actions.lock, holds the commit of each
+  # action that the workflows use, and GitHub Actions runs that commit only.
+  # This job fails when the lockfile does not agree with the `uses:` lines of
+  # the workflows, or when a commit of the lockfile is not in the history of its
+  # tag or branch. `gh actions-lock` writes the lockfile.
+  lockfile:
+    name: Verify the lockfile of the actions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The release of the extension is pinned, so every run verifies with the
+      # same program.
+      - name: Install the gh actions-lock extension
+        run: gh extension install github/gh-actions-lock --pin v0.4.1
+      - name: Verify the lockfile
+        run: gh actions-lock --verify
+      # The workflow OpenCodeReview gives what the actions of peppy that it
+      # runs need, at the commit of peppy that the lockfile pins.
+      - uses: Peppy-bot/peppy/.github/actions/open-code-review/check@dev
+
   all:
     name: all
     if: always()
-    needs: [test, leaks, rename]
+    needs: [test, leaks, rename, lockfile]
     runs-on: ubuntu-24.04
     steps:
       - name: Require that all the tests passed
