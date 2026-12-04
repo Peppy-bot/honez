@@ -2,8 +2,8 @@
 # peppy-superproject reviews the set of the pull request (a pull request that is in no set is a set of one) and sends
 # the round to the review service (https://review.peppy.bot), which holds the findings. The service writes one comment
 # with the link and the counts on the pull request and sets the status open-code-review that main requires, as the App
-# peppy-open-code-review. The App also approves a pull request of a repository of a set when no finding of its set is
-# open. This repository is in no set: the App approves none of its pull requests, and a person approves each of them.
+# peppy-open-code-review. The App also approves a pull request when no finding of its set is open. This repository is
+# in no set, so each of its pull requests is a set of one.
 name: OpenCodeReview
 # The quotes keep YAML from reading ` #` as a comment.
 run-name: "OpenCodeReview of #${{ github.event.pull_request.number || github.event.issue.number }}"
