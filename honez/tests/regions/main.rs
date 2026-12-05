@@ -177,6 +177,25 @@ fn link(zid: &str, other_zid: &str) -> (String, String) {
     (first.to_string(), second.to_string())
 }
 
+/// Returns the routers that `session` knows as the sources of the entities of `kind`
+/// (`subscriber` or `queryable`) on `keyexpr`, which its admin space gives.
+pub async fn router_sources(session: &Session, kind: &str, keyexpr: &str) -> HashSet<String> {
+    let replies = session
+        .get(format!("@/{}/router/{kind}/{keyexpr}", session.zid()))
+        .await
+        .unwrap();
+    let reply = ztimeout!(replies.recv_async()).unwrap();
+    let sample = reply.result().unwrap();
+    let sources: serde_json::Value = serde_json::from_slice(&sample.payload().to_bytes()).unwrap();
+
+    sources["routers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|router| router.as_str().unwrap().to_string())
+        .collect()
+}
+
 #[macro_export]
 macro_rules! loc {
     ($session:expr) => {
