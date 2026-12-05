@@ -808,8 +808,10 @@ where
     F: Fn(&Tables) -> HashMap<Arc<Resource>, Sources>,
 {
     let tables = &context.runtime.state.router.tables;
-    let rtables = zread!(tables.tables);
-    for res in f(&rtables) {
+    // NOTE: a reply goes out with no lock on the tables. The route of a reply reads the tables,
+    // and this second read lock never comes while a writer waits for the first one.
+    let resources = f(&zread!(tables.tables));
+    for res in resources {
         let key = prefix / keyexpr::new(res.0.expr()).unwrap();
         if query.key_expr().intersects(&key) {
             let payload =
@@ -855,23 +857,27 @@ fn tokens_data(prefix: &keyexpr, context: &AdminContext, query: Query) {
 #[tracing::instrument(level = "trace", skip_all)]
 fn linkstate_data(prefix: &keyexpr, context: &AdminContext, query: Query) {
     let tables = &context.runtime.state.router.tables;
-    let rtables = zread!(tables.tables);
-
-    for (region, hat) in rtables
+    // NOTE: a reply goes out with no lock on the tables. The route of a reply reads the tables,
+    // and this second read lock never comes while a writer waits for the first one.
+    let infos = zread!(tables.tables)
         .hats
         .iter()
         .filter(|(_, hat)| hat.mode().is_peer() || hat.mode().is_router())
-    {
-        let reply_key = prefix / &KeyExpr::try_from(format!("{region}")).unwrap();
+        .map(|(region, hat)| {
+            let reply_key = prefix / &KeyExpr::try_from(format!("{region}")).unwrap();
+            (reply_key, hat)
+        })
+        .filter(|(reply_key, _)| query.key_expr().intersects(reply_key))
+        .map(|(reply_key, hat)| (reply_key, hat.info()))
+        .collect_vec();
 
-        if query.key_expr().intersects(&reply_key) {
-            if let Err(e) = query
-                .reply(reply_key, hat.info())
-                .encoding(Encoding::TEXT_PLAIN)
-                .wait()
-            {
-                tracing::error!("Error sending AdminSpace reply: {:?}", e);
-            }
+    for (reply_key, info) in infos {
+        if let Err(e) = query
+            .reply(reply_key, info)
+            .encoding(Encoding::TEXT_PLAIN)
+            .wait()
+        {
+            tracing::error!("Error sending AdminSpace reply: {:?}", e);
         }
     }
 }
@@ -893,15 +899,18 @@ fn route_successor(prefix: &keyexpr, context: &AdminContext, query: Query) {
     // Try to shortcut full successor retrieval if suffix matches 'src/<zid>/dst/<zid>' pattern.
 
     let suffix = query.key_expr().as_str().strip_prefix(prefix.as_str());
-    if let Some((src, dst)) = suffix.and_then(|s| s.strip_prefix("/src/")?.split_once("/dst/")) {
-        if let (Ok(src_zid), Ok(dst_zid)) = (src.parse(), dst.parse()) {
-            for hat in rtables.hats.values().filter(|hat| hat.mode().is_router()) {
-                if let Some(successor) = hat.route_successor(src_zid, dst_zid) {
-                    reply(query.key_expr(), successor);
-                }
-            }
-        }
-    }
+    let shortcut_successors = suffix
+        .and_then(|s| s.strip_prefix("/src/")?.split_once("/dst/"))
+        .and_then(|(src, dst)| Some((src.parse().ok()?, dst.parse().ok()?)))
+        .map(|(src_zid, dst_zid)| {
+            rtables
+                .hats
+                .values()
+                .filter(|hat| hat.mode().is_router())
+                .filter_map(|hat| hat.route_successor(src_zid, dst_zid))
+                .collect_vec()
+        })
+        .unwrap_or_default();
 
     // Reply with every successor suffix matching the keyexpr.
     let successors = rtables
@@ -910,7 +919,12 @@ fn route_successor(prefix: &keyexpr, context: &AdminContext, query: Query) {
         .filter(|hat| hat.mode().is_router())
         .flat_map(|hat| hat.route_successors())
         .collect_vec();
+    // NOTE: a reply goes out with no lock on the tables. The route of a reply reads the tables,
+    // and this second read lock never comes while a writer waits for the first one.
     drop(rtables);
+    for successor in shortcut_successors {
+        reply(query.key_expr(), successor);
+    }
     for entry in successors {
         let ke = KeyExpr::new(format!(
             "{prefix}/src/{src}/dst/{dst}",
