@@ -33,10 +33,7 @@
 //! test_sessions.close().await;
 //! ```
 
-use std::{
-    net::{TcpListener, UdpSocket},
-    time::Duration,
-};
+use std::time::Duration;
 
 #[cfg(feature = "internal")]
 use honez::internal::runtime::{Runtime, RuntimeBuilder};
@@ -46,28 +43,11 @@ use honez_core::ztimeout;
 use honez_link::EndPoint;
 use honez_protocol::core::EndPoints;
 
+mod ports;
+pub use ports::{get_free_tcp_port, get_free_udp_port};
+
 /// Default timeout applied to async operations via [`ztimeout!`].
 pub const TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Binds to a random TCP port on loopback and returns the assigned port number.
-///
-/// The socket is dropped (and the port released) before the caller can use it,
-/// so there is a tiny theoretical race.  In practice this is negligible on
-/// localhost because tests bind immediately after calling this function.
-pub fn get_free_tcp_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
-}
-
-/// Binds to a random UDP port on loopback and returns the assigned port number.
-///
-/// The socket is dropped (and the port released) before the caller can use it,
-/// so there is a tiny theoretical race. In practice this is negligible on
-/// localhost because tests bind immediately after calling this function.
-pub fn get_free_udp_port() -> u16 {
-    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.local_addr().unwrap().port()
-}
 
 /// Returns the first TCP [`EndPoint`] exposed by `session`.
 ///

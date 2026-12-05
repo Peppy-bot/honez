@@ -9,6 +9,7 @@ internal = ["honez-config/internal", "honez/internal"]
 unstable = ["honez-config/unstable", "honez/unstable"]
 
 [dependencies]
+advisory-lock = { workspace = true }
 tokio = { workspace = true, features = ["rt", "time"] }
 honez = { workspace = true, features = ["internal", "unstable"] }
 honez-config = { workspace = true }
