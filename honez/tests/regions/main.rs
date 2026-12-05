@@ -34,6 +34,7 @@ mod scenario7;
 mod scenario8;
 
 use std::{
+    collections::{HashMap, HashSet},
     sync::{Arc, RwLock},
     time::Duration,
 };
@@ -111,6 +112,69 @@ impl Node {
     pub async fn open(self) -> Session {
         ztimeout!(honez::open(self.c)).unwrap()
     }
+}
+
+/// Waits until each gateway knows each link between a gateway and a node of its south region.
+///
+/// Only the primary gateway of a node forwards the data and the queries of that node between
+/// the regions. The primary gateway is the gateway with the highest ZID of the gateways that have
+/// a link with the node. A gateway learns the links of a node from the linkstate of the region,
+/// which comes some time after the transports open. Until then, more than one gateway can take
+/// itself for the primary gateway, and a sample or a query then crosses the regions more than
+/// once.
+pub async fn wait_for_gateways(gateways: &[&Session], nodes: &[&Session]) {
+    let links = gateways
+        .iter()
+        .cartesian_product(nodes)
+        .map(|(gateway, node)| link(&gateway.zid().to_string(), &node.zid().to_string()))
+        .collect::<HashSet<_>>();
+
+    for gateway in gateways {
+        ztimeout!(async {
+            while !links.is_subset(&linkstate_links(gateway).await) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+    }
+}
+
+/// Returns the links of the linkstate networks of `session`, which its admin space gives in the
+/// DOT format.
+async fn linkstate_links(session: &Session) -> HashSet<(String, String)> {
+    let node = regex::Regex::new(r#"^\s*(\d+) \[ label = "(\w+)" \]$"#).unwrap();
+    let edge = regex::Regex::new(r"^\s*(\d+) -- (\d+) ").unwrap();
+
+    let replies = session
+        .get(format!("@/{}/*/linkstate/**", session.zid()))
+        .await
+        .unwrap();
+
+    let mut links = HashSet::new();
+    while let Ok(reply) = replies.recv_async().await {
+        let sample = reply.result().unwrap();
+        let dot = sample.payload().try_to_string().unwrap();
+        let zids = dot
+            .lines()
+            .filter_map(|line| node.captures(line))
+            .map(|node| (node[1].to_string(), node[2].to_string()))
+            .collect::<HashMap<_, _>>();
+        links.extend(
+            dot.lines()
+                .filter_map(|line| edge.captures(line))
+                .map(|edge| link(&zids[&edge[1]], &zids[&edge[2]])),
+        );
+    }
+    links
+}
+
+/// Returns a link in the form that does not depend on the order of its two nodes.
+fn link(zid: &str, other_zid: &str) -> (String, String) {
+    let (first, second) = if zid <= other_zid {
+        (zid, other_zid)
+    } else {
+        (other_zid, zid)
+    };
+    (first.to_string(), second.to_string())
 }
 
 #[macro_export]

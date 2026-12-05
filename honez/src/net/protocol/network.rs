@@ -253,7 +253,21 @@ impl Network {
     }
 
     pub(crate) fn dot(&self) -> String {
-        std::format!("{:?}", petgraph::dot::Dot::new(&self.graph))
+        if self.full_linkstate || self.gossip_multihop {
+            return std::format!("{:?}", petgraph::dot::Dot::new(&self.graph));
+        }
+
+        // NOTE(regions): a single-hop Gossip network keeps the links of a node in the node and
+        // gives no edge to the graph, so the edges come from these links.
+        let mut graph = self.graph.clone();
+        for idx in self.graph.node_indices() {
+            for (zid, weight) in &self.graph[idx].links {
+                if let Some(linked_idx) = self.get_idx(zid) {
+                    graph.update_edge(idx, linked_idx, weight.value() as f64);
+                }
+            }
+        }
+        std::format!("{:?}", petgraph::dot::Dot::new(&graph))
     }
 
     #[inline]
@@ -1526,6 +1540,46 @@ mod tests {
             Some([gwy_zid, other_gwy_zid, p2_zid].into_iter().collect()),
             "b0's links in a's graph should be the links that b0 sent for itself"
         );
+    }
+
+    /// Verifies that the DOT description of a single-hop gossip [`Network`] has the links that
+    /// the nodes send. The graph of such a network has no edge, and the admin space gives this
+    /// description (`@/<zid>/<mode>/linkstate/<region>`).
+    #[test]
+    fn test_gossip_singlehop_dot_has_links_of_nodes() {
+        crate::try_init_log_from_env();
+
+        let gwy_zid = "a".parse::<ZenohIdProto>().unwrap();
+        let other_gwy_zid = "a1".parse::<ZenohIdProto>().unwrap();
+        let p1_zid = "b0".parse::<ZenohIdProto>().unwrap();
+
+        let mut net = gateway_network(gwy_zid, &[p1_zid]);
+
+        net.link_states(
+            vec![
+                gossip_linkstate(1, 0, Some(gwy_zid), &[]),
+                gossip_linkstate(2, 0, Some(other_gwy_zid), &[]),
+                gossip_linkstate(0, 1, Some(p1_zid), &[1, 2]),
+            ],
+            p1_zid,
+        );
+
+        assert_eq!(net.graph.edge_count(), 0);
+
+        let dot = net.dot();
+        let label_of = |zid: ZenohIdProto| {
+            let idx = net.get_idx(&zid).unwrap().index();
+            format!("{idx} [ label = \"{zid}\" ]")
+        };
+        for zid in [gwy_zid, other_gwy_zid, p1_zid] {
+            assert!(dot.contains(&label_of(zid)), "{dot}");
+        }
+        let p1_idx = net.get_idx(&p1_zid).unwrap().index();
+        for linked_zid in [gwy_zid, other_gwy_zid] {
+            let linked_idx = net.get_idx(&linked_zid).unwrap().index();
+            assert!(dot.contains(&format!("{p1_idx} -- {linked_idx} ")), "{dot}");
+        }
+        assert_eq!(dot.matches(" -- ").count(), 2, "{dot}");
     }
 
     /// Verifies that a node that the trees do not cover yet has no route
