@@ -37,7 +37,7 @@ use super::{
     runtime::Runtime,
 };
 use crate::net::{
-    primitives::{DeMux, DummyPrimitives, EPrimitives, McastMux, Mux},
+    primitives::{send_declares_after, DeMux, DummyPrimitives, EPrimitives, McastMux, Mux},
     routing::{
         dispatcher::{
             face::FaceStateBuilder,
@@ -341,20 +341,7 @@ impl Gateway {
             other_hats.map(|hat| &**hat as &dyn HatTrait),
         )?;
         drop(wtables);
-        // The declarations of the new face go to its transport before `ctrl_lock` is released.
-        // Another thread can undeclare one of these entities as soon as the lock is free, and it
-        // sends its undeclaration immediately: the remote node must get the declaration first, or
-        // it drops the undeclaration and keeps the entity.
-        let (new_face_declares, other_declares): (Vec<_>, Vec<_>) = declares
-            .into_iter()
-            .partition(|(p, _)| Arc::as_ptr(p).cast::<()>() == Arc::as_ptr(&mux).cast::<()>());
-        for (p, m) in new_face_declares {
-            m.with_mut(|m| p.send_declare(m));
-        }
-        drop(ctrl_lock);
-        for (p, m) in other_declares {
-            m.with_mut(|m| p.send_declare(m));
-        }
+        send_declares_after(ctrl_lock, declares);
 
         Ok(Arc::new(DeMux::new(
             face,

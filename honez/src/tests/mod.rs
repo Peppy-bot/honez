@@ -15,7 +15,6 @@
 mod interceptor_cache;
 mod link_weights;
 mod liveliness_query;
-mod new_face_declarations;
 #[cfg(all(feature = "unstable", feature = "internal", feature = "test"))]
 mod transport_map_readers;
 
