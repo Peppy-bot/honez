@@ -15,7 +15,7 @@ use std::{
     any::Any,
     cell::OnceCell,
     collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use arc_swap::ArcSwapOption;
@@ -40,8 +40,13 @@ use crate::net::routing::{
 ///
 /// The routing adds its declarations to the queue under `ctrl_lock`, and sends the queue after it
 /// releases the lock: a push to a transport can wait for a free batch, and a push under
-/// `ctrl_lock` stops the routing of each face of the node during that time. Each push holds the
-/// send lock of the queue, so the declarations go out in the order of the queue.
+/// `ctrl_lock` stops the routing of each face of the node during that time. The send of the queue
+/// holds the send lock of the queue, so the declarations go out in the order of the queue.
+///
+/// [`EPrimitives::send_declare`] pushes a declaration at once, and does not wait for the queue.
+/// The routing uses it under its locks for a declaration that needs no order with the queue: the
+/// key expression of [`Resource::decl_key`] goes out before each declaration that uses its id, and
+/// the router hat orders its sourced declarations with its locks.
 #[derive(Default)]
 pub(crate) struct DeclareQueue {
     queued: Mutex<VecDeque<RoutingContext<Declare>>>,
@@ -53,17 +58,12 @@ impl DeclareQueue {
         zlock!(self.queued).push_back(declare);
     }
 
-    /// Sends the queued declarations with `send`, and returns the send lock: a declaration that
-    /// the caller sends while it holds the lock goes out after them.
-    fn send_queued(
-        &self,
-        mut send: impl FnMut(RoutingContext<&mut Declare>) -> bool,
-    ) -> MutexGuard<'_, ()> {
-        let sending = zlock!(self.sending);
+    /// Sends the queued declarations with `send`, in their order.
+    fn send_queued(&self, mut send: impl FnMut(RoutingContext<&mut Declare>) -> bool) {
+        let _sending = zlock!(self.sending);
         while let Some(declare) = self.pop() {
             declare.with_mut(&mut send);
         }
-        sending
     }
 
     // The queue lock is released before the push, so the routing can add a declaration under
@@ -216,9 +216,6 @@ impl EPrimitives for Mux {
     }
 
     fn send_declare(&self, ctx: RoutingContext<&mut Declare>) -> bool {
-        let _sending = self
-            .declares
-            .send_queued(|declare| self.schedule_declare(declare));
         self.schedule_declare(ctx)
     }
 
@@ -228,8 +225,7 @@ impl EPrimitives for Mux {
     }
 
     fn send_queued_declares(&self) {
-        let _sending = self
-            .declares
+        self.declares
             .send_queued(|declare| self.schedule_declare(declare));
     }
 
@@ -425,9 +421,6 @@ impl EPrimitives for McastMux {
     }
 
     fn send_declare(&self, ctx: RoutingContext<&mut Declare>) -> bool {
-        let _sending = self
-            .declares
-            .send_queued(|declare| self.schedule_declare(declare));
         self.schedule_declare(ctx)
     }
 
@@ -437,8 +430,7 @@ impl EPrimitives for McastMux {
     }
 
     fn send_queued_declares(&self) {
-        let _sending = self
-            .declares
+        self.declares
             .send_queued(|declare| self.schedule_declare(declare));
     }
 
@@ -535,7 +527,7 @@ mod declare_queue_tests {
         queue.push(token_declaration(2));
         let mut sent = vec![];
 
-        let sending = queue.send_queued(|declare| {
+        queue.send_queued(|declare| {
             let held = (is_locked(&queue.sending), is_locked(&queue.queued));
             sent.push((token_id(declare.msg), held));
             true
@@ -543,9 +535,7 @@ mod declare_queue_tests {
 
         // The routing can add a declaration under `ctrl_lock` during a push.
         assert_eq!(sent, vec![(1, (true, false)), (2, (true, false))]);
-        // The caller sends its own declaration after the queue.
-        assert!(is_locked(&queue.sending));
-        drop(sending);
+        assert!(!is_locked(&queue.sending));
         assert!(zlock!(queue.queued).is_empty());
     }
 }
@@ -635,15 +625,24 @@ mod tests {
     }
 
     #[test]
-    fn a_declaration_sent_at_once_goes_out_after_the_queued_declarations() {
+    fn a_declaration_sent_at_once_does_not_wait_for_the_queue() {
         let ctrl_lock = Mutex::new(());
-        let (mux, sent, _transport) = recording_mux();
+        let sent = Arc::new(Mutex::new(vec![]));
+        let (mux, _transport) = mux_with({
+            let sent = sent.clone();
+            move |mux, msg| {
+                let entry = (sent_token_id(&msg), is_locked(&mux.declares.sending));
+                sent.lock().unwrap().push(entry);
+            }
+        });
 
         let queued = QueuedDeclares::new(&ctrl_lock.lock().unwrap(), declarations_to(&mux, [1]));
+        // The routing sends a declaration at once under its locks (a key expression of
+        // `Resource::decl_key`): the push does not wait for a send of the queue.
         token_declaration(2).with_mut(|declare| mux.send_declare(declare));
         queued.send();
 
-        assert_eq!(*sent.lock().unwrap(), vec![1, 2]);
+        assert_eq!(*sent.lock().unwrap(), vec![(2, false), (1, true)]);
     }
 
     #[test]

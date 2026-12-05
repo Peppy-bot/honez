@@ -60,8 +60,8 @@ pub(crate) trait EPrimitives: Send + Sync {
     fn send_declare(&self, ctx: RoutingContext<&mut Declare>) -> bool;
 
     /// Adds `declare` to the declaration queue of the face, to go out at the next
-    /// [`EPrimitives::send_queued_declares`] or [`EPrimitives::send_declare`]. A face with no
-    /// declaration queue gives `declare` back.
+    /// [`EPrimitives::send_queued_declares`]. A face with no declaration queue gives `declare`
+    /// back.
     fn queue_declare(&self, declare: RoutingContext<Declare>) -> Option<RoutingContext<Declare>> {
         Some(declare)
     }
