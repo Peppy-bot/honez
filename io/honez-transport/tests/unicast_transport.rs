@@ -463,7 +463,7 @@ async fn close_transport(
 
     ztimeout!(async {
         while !router_manager.get_transports_unicast().await.is_empty() {
-            tokio::time::sleep(SLEEP).await;
+            tokio::time::sleep(SLEEP_COUNT).await;
         }
     });
 
@@ -475,7 +475,7 @@ async fn close_transport(
 
     ztimeout!(async {
         while !router_manager.get_listeners().await.is_empty() {
-            tokio::time::sleep(SLEEP).await;
+            tokio::time::sleep(SLEEP_COUNT).await;
         }
     });
 
