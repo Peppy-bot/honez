@@ -23,7 +23,7 @@ use std::{
 
 use itertools::Itertools;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
-use honez::{config::WhatAmI, qos::CongestionControl, Result, Session};
+use honez::{config::WhatAmI, qos::CongestionControl, Result, Session, Wait};
 use honez_config::{Config, ModeDependentValue, WhatAmIMatcher};
 use honez_core::ztimeout;
 use honez_link::EndPoint;
@@ -1570,8 +1570,10 @@ async fn scouting_delay_regression() -> Result<()> {
 
     tokio::time::sleep(Duration::from_secs(1)).await;
 
-    // Measure how long open() takes. The regression causes a full 500ms delay.
-    let start = std::time::Instant::now();
+    // The regression makes open() wait for the full scouting delay. This delay is longer than
+    // the time that ztimeout! gives to open(), so an open() that waits for it fails, at each
+    // speed of the host. The future of open() is ready only after the session is open, so
+    // ztimeout! waits for a blocking task that opens the session.
     let peer2 = {
         let mut c = Config::default();
         c.connect
@@ -1579,18 +1581,15 @@ async fn scouting_delay_regression() -> Result<()> {
             .set(vec![router_endpoint.into()])
             .unwrap();
         c.scouting.multicast.set_enabled(Some(false)).unwrap();
+        c.scouting
+            .set_delay(Some(2 * TIMEOUT.as_millis() as u64))
+            .unwrap();
         let _ = c.set_mode(Some(WhatAmI::Peer));
-        ztimeout!(honez::open(c)).unwrap()
+        ztimeout!(tokio::task::spawn_blocking(move || honez::open(c).wait()))
+            .unwrap()
+            .unwrap()
     };
-    let elapsed = start.elapsed();
-    tracing::info!("Peer (2) ZID: {} (open took {:?})", peer2.zid(), elapsed);
-
-    // The scouting delay default is 500ms.
-    assert!(
-        elapsed < Duration::from_millis(400),
-        "zenoh.open() took {:?}, expected <400ms",
-        elapsed,
-    );
+    tracing::info!("Peer (2) ZID: {}", peer2.zid());
 
     peer2.close().await.unwrap();
     peer1.close().await.unwrap();
