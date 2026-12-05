@@ -37,7 +37,7 @@ use super::{
     runtime::Runtime,
 };
 use crate::net::{
-    primitives::{DeMux, DummyPrimitives, EPrimitives, McastMux, Mux},
+    primitives::{send_declares_after, DeMux, DummyPrimitives, EPrimitives, McastMux, Mux},
     routing::{
         dispatcher::{
             face::FaceStateBuilder,
@@ -341,10 +341,7 @@ impl Gateway {
             other_hats.map(|hat| &**hat as &dyn HatTrait),
         )?;
         drop(wtables);
-        drop(ctrl_lock);
-        for (p, m) in declares {
-            m.with_mut(|m| p.send_declare(m));
-        }
+        send_declares_after(ctrl_lock, declares);
 
         Ok(Arc::new(DeMux::new(
             face,

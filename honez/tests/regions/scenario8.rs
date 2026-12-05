@@ -16,9 +16,8 @@
 //  R R    R R    R R
 // R R R  R R R  R R R
 
-use std::{collections::HashSet, time::Duration};
+use std::time::Duration;
 
-use futures::StreamExt;
 use honez::{
     query::{ConsolidationMode, QueryTarget},
     sample::SampleKind,
@@ -27,7 +26,7 @@ use honez::{
 use honez_config::WhatAmI::Router;
 use honez_core::{lazy_static, ztimeout};
 
-use crate::{loc, skip_fmt, unbounded_sink, Node};
+use crate::{loc, skip_fmt, unbounded_sink, wait_for_gateways, Node};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -133,17 +132,11 @@ async fn test_regions_scenario8_order1_putsub() {
         let s9330 = z9330.declare_subscriber("test").with(unbounded_sink()).await.unwrap();
     }
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     tokio::time::sleep(Duration::from_secs(1)).await;
 
@@ -274,17 +267,11 @@ async fn test_regions_scenario8_order1_pubsub() {
     let p9320 = z9320.declare_publisher("test").await.unwrap();
     let p9330 = z9330.declare_publisher("test").await.unwrap();
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -401,17 +388,11 @@ async fn test_regions_scenario8_order1_getque() {
         let _q9330 = z9330.declare_queryable("test").callback(|q| Wait::wait(q.reply("test", "9330")).unwrap()).await.unwrap();
     }
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -526,17 +507,11 @@ async fn test_regions_scenario8_order1_queque() {
         let q9330 = z9330.declare_querier("test").target(QueryTarget::All).consolidation(ConsolidationMode::None).await.unwrap();
     }
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -805,17 +780,11 @@ async fn test_regions_scenario8_order2_putsub() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -969,17 +938,11 @@ async fn test_regions_scenario8_order2_pubsub() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1121,17 +1084,11 @@ async fn test_regions_scenario8_order2_getque() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -1271,17 +1228,11 @@ async fn test_regions_scenario8_order2_queque() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1567,17 +1518,11 @@ async fn test_regions_scenario8_order3_putsub() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1723,17 +1668,11 @@ async fn test_regions_scenario8_order3_pubsub() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1867,17 +1806,11 @@ async fn test_regions_scenario8_order3_getque() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -2009,17 +1942,11 @@ async fn test_regions_scenario8_order3_queque() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2284,17 +2211,11 @@ async fn test_regions_scenario8_order4_putsub() {
         let s9330 = z9330.declare_subscriber("test").with(unbounded_sink()).await.unwrap();
     }
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2428,17 +2349,11 @@ async fn test_regions_scenario8_order4_pubsub() {
     let p9320 = z9320.declare_publisher("test").await.unwrap();
     let p9330 = z9330.declare_publisher("test").await.unwrap();
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2572,17 +2487,11 @@ async fn test_regions_scenario8_order4_getque() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -2714,17 +2623,11 @@ async fn test_regions_scenario8_order4_queque() {
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
 
-    for s in [&z9110, &z9120, &z9130] {
-        wait_for_routers(s, &[&z9100, &z9101]).await
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
 
-    for s in [&z9210, &z9220, &z9230] {
-        wait_for_routers(s, &[&z9200, &z9201]).await
-    }
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
 
-    for s in [&z9310, &z9320, &z9330] {
-        wait_for_routers(s, &[&z9300, &z9301]).await
-    }
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2897,28 +2800,4 @@ async fn test_regions_scenario8_order4_toksub() {
             }
         }
     });
-}
-
-#[tracing::instrument(level = "debug", skip(others), ret)]
-async fn wait_for_routers(this: &honez::Session, others: &[&honez::Session]) {
-    let listener = this
-        .info()
-        .transport_events_listener()
-        .history(true)
-        .await
-        .unwrap();
-    let mut stream = listener.stream();
-
-    let mut zids = others.iter().map(|s| s.zid()).collect::<HashSet<_>>();
-
-    while let Some(event) = stream.next().await {
-        assert_eq!(event.kind(), SampleKind::Put);
-        assert!(event.transport().whatami().is_router());
-
-        zids.remove(event.transport().zid());
-
-        if zids.is_empty() {
-            break;
-        }
-    }
 }

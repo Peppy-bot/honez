@@ -253,7 +253,21 @@ impl Network {
     }
 
     pub(crate) fn dot(&self) -> String {
-        std::format!("{:?}", petgraph::dot::Dot::new(&self.graph))
+        if self.full_linkstate || self.gossip_multihop {
+            return std::format!("{:?}", petgraph::dot::Dot::new(&self.graph));
+        }
+
+        // NOTE(regions): a single-hop Gossip network keeps the links of a node in the node and
+        // gives no edge to the graph, so the edges come from these links.
+        let mut graph = self.graph.clone();
+        for idx in self.graph.node_indices() {
+            for (zid, weight) in &self.graph[idx].links {
+                if let Some(linked_idx) = self.get_idx(zid) {
+                    graph.update_edge(idx, linked_idx, weight.value() as f64);
+                }
+            }
+        }
+        std::format!("{:?}", petgraph::dot::Dot::new(&graph))
     }
 
     #[inline]
@@ -585,7 +599,13 @@ impl Network {
                 }
                 Some(idx) => {
                     let node = &mut self.graph[idx];
-                    if node.sn >= ls.sn {
+                    // NOTE(regions): a Gossip node relays the linkstate of a neighbour with
+                    // the sequence number of that neighbour and with empty links. The relayed
+                    // linkstate can come before the linkstate that the neighbour sends for
+                    // itself, which has the same sequence number and the links. Without these
+                    // links, the gateway does not know the other gateways of the neighbour.
+                    let completes_current_sn = node.sn == ls.sn && !ls.links.is_empty();
+                    if node.sn >= ls.sn && !completes_current_sn {
                         continue;
                     }
                     node.sn = ls.sn;
@@ -1411,6 +1431,155 @@ mod tests {
             1,
             "b1's links info in a's graph should be non-empty"
         );
+    }
+
+    /// Builds the [`Network`] of a gateway for a region of peers: single-hop gossip, with a link
+    /// to each peer.
+    fn gateway_network(gwy_zid: ZenohIdProto, peer_zids: &[ZenohIdProto]) -> Network {
+        use honez_transport::unicast::test_helpers::mock_transport_unicast;
+
+        let mut net = Network::new(
+            "[Test]".to_string(),
+            gwy_zid,
+            minimal_runtime(WhatAmI::Peer),
+            /* full_linkstate */ false,
+            /* gossip */ true,
+            /* gossip_multihop */ false,
+            WhatAmIMatcher::empty(),
+            AutoConnect::disabled(),
+            HashMap::new(),
+            Bound::South,
+        );
+
+        for peer_zid in peer_zids {
+            let (transport, transport_guard) =
+                mock_transport_unicast(*peer_zid, WhatAmI::Peer, Arc::new(|_| {}));
+            mem::forget(transport_guard);
+            net.add_link(transport);
+        }
+
+        net
+    }
+
+    /// Builds the linkstate of a node as a Gossip peer sends it: with the ZID of the node when
+    /// the receiver does not know its `psid` yet, and with links for the sender alone.
+    fn gossip_linkstate(psid: u64, sn: u64, zid: Option<ZenohIdProto>, links: &[u64]) -> LinkState {
+        LinkState {
+            psid,
+            sn,
+            zid,
+            whatami: Some(WhatAmI::Peer),
+            locators: None,
+            links: links.to_vec(),
+            link_weights: None,
+            is_gateway: false,
+        }
+    }
+
+    fn links_of(net: &Network, zid: ZenohIdProto) -> Option<HashSet<ZenohIdProto>> {
+        net.graph
+            .node_weights()
+            .find(|node| node.zid == zid)
+            .map(|node| node.links.keys().copied().collect())
+    }
+
+    /// Verifies that [`Network`] takes the links of a node from the linkstate that the node sends
+    /// for itself when a relayed linkstate of that node, with the same sequence number and empty
+    /// links, comes first. A gateway that drops these links does not know the other gateways of
+    /// the node, takes itself for the primary gateway, and forwards the data and the queries that
+    /// the primary gateway forwards too.
+    #[test]
+    fn test_gossip_singlehop_linkstate_links_after_relayed_linkstate() {
+        crate::try_init_log_from_env();
+
+        let gwy_zid = "a".parse::<ZenohIdProto>().unwrap();
+        let other_gwy_zid = "a1".parse::<ZenohIdProto>().unwrap();
+        let p1_zid = "b0".parse::<ZenohIdProto>().unwrap();
+        let p2_zid = "b1".parse::<ZenohIdProto>().unwrap();
+
+        let mut net = gateway_network(gwy_zid, &[p1_zid, p2_zid]);
+
+        // b1 relays the linkstate of b0: the sequence number of b0 and empty links.
+        net.link_states(vec![gossip_linkstate(1, 3, Some(p1_zid), &[])], p2_zid);
+
+        assert_eq!(links_of(&net, p1_zid), Some(HashSet::new()));
+
+        // b0 sends the linkstates of its first links, which are older than the relayed one.
+        net.link_states(
+            vec![
+                gossip_linkstate(1, 0, Some(gwy_zid), &[]),
+                gossip_linkstate(0, 1, Some(p1_zid), &[1]),
+            ],
+            p1_zid,
+        );
+        net.link_states(
+            vec![
+                gossip_linkstate(2, 0, Some(other_gwy_zid), &[]),
+                gossip_linkstate(0, 2, None, &[1, 2]),
+            ],
+            p1_zid,
+        );
+
+        assert_eq!(
+            links_of(&net, p1_zid),
+            Some(HashSet::new()),
+            "a linkstate that is older than the relayed one should not give its links to b0"
+        );
+
+        // b0 sends the linkstate that b1 relayed: the same sequence number, and the links.
+        net.link_states(
+            vec![
+                gossip_linkstate(3, 0, Some(p2_zid), &[]),
+                gossip_linkstate(0, 3, None, &[1, 2, 3]),
+            ],
+            p1_zid,
+        );
+
+        assert_eq!(
+            links_of(&net, p1_zid),
+            Some([gwy_zid, other_gwy_zid, p2_zid].into_iter().collect()),
+            "b0's links in a's graph should be the links that b0 sent for itself"
+        );
+    }
+
+    /// Verifies that the DOT description of a single-hop gossip [`Network`] has the links that
+    /// the nodes send. The graph of such a network has no edge, and the admin space gives this
+    /// description (`@/<zid>/<mode>/linkstate/<region>`).
+    #[test]
+    fn test_gossip_singlehop_dot_has_links_of_nodes() {
+        crate::try_init_log_from_env();
+
+        let gwy_zid = "a".parse::<ZenohIdProto>().unwrap();
+        let other_gwy_zid = "a1".parse::<ZenohIdProto>().unwrap();
+        let p1_zid = "b0".parse::<ZenohIdProto>().unwrap();
+
+        let mut net = gateway_network(gwy_zid, &[p1_zid]);
+
+        net.link_states(
+            vec![
+                gossip_linkstate(1, 0, Some(gwy_zid), &[]),
+                gossip_linkstate(2, 0, Some(other_gwy_zid), &[]),
+                gossip_linkstate(0, 1, Some(p1_zid), &[1, 2]),
+            ],
+            p1_zid,
+        );
+
+        assert_eq!(net.graph.edge_count(), 0);
+
+        let dot = net.dot();
+        let label_of = |zid: ZenohIdProto| {
+            let idx = net.get_idx(&zid).unwrap().index();
+            format!("{idx} [ label = \"{zid}\" ]")
+        };
+        for zid in [gwy_zid, other_gwy_zid, p1_zid] {
+            assert!(dot.contains(&label_of(zid)), "{dot}");
+        }
+        let p1_idx = net.get_idx(&p1_zid).unwrap().index();
+        for linked_zid in [gwy_zid, other_gwy_zid] {
+            let linked_idx = net.get_idx(&linked_zid).unwrap().index();
+            assert!(dot.contains(&format!("{p1_idx} -- {linked_idx} ")), "{dot}");
+        }
+        assert_eq!(dot.matches(" -- ").count(), 2, "{dot}");
     }
 
     /// Verifies that a node that the trees do not cover yet has no route

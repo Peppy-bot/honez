@@ -28,8 +28,8 @@ own copy of helpers.  This caused:
 
 | Function | Description |
 | --- | --- |
-| `get_free_tcp_port()` | Binds to a random TCP port and returns the port number.  ⚠️ Susceptible to TOCTOU races; prefer port `0` listeners when possible. |
-| `get_free_udp_port()` | Binds to a random UDP port and returns the port number.  ⚠️ Susceptible to TOCTOU races; prefer port `0` listeners when possible. |
+| `get_free_tcp_port()` | Returns a TCP port that the process holds until it exits: the system and the other test processes do not get it. |
+| `get_free_udp_port()` | Returns a UDP port that the process holds until it exits: the system and the other test processes do not get it. |
 | `get_tcp_locator(&session)` | Returns the first `tcp/` endpoint from a session's locators. |
 | `get_locators_from_session(&session)` | Returns all locators from a session (async). |
 | `get_locators_from_session_sync(&session)` | Returns all locators from a session (blocking). |
@@ -118,14 +118,17 @@ c2.connect.endpoints.set(vec![router_endpoint]).unwrap();
 // …
 ```
 
-### 5. (Not Recommended) Pre-allocating Free Ports
+### 5. A Port Known Before the Session Starts
 
-In rare cases where you must know the endpoint *before* creating the session,
-use `get_free_tcp_port()`.
+When a test must know the endpoint *before* it creates the session, it takes the
+port from `get_free_tcp_port()` or `get_free_udp_port()`.
 *Reference: `router_linkstate` in `routing.rs`*
 
-> **Warning**: This is susceptible to TOCTOU race conditions.  Another process
-> could bind to the "free" port before Zenoh does.
+The port is out of the ephemeral ranges of Linux, macOS and Windows, so the
+system never gives it to a socket that asks for any port.  The process holds a
+lock on a file of the port (in the directory `honez-test-ports` of the temporary
+directory) until it exits, so no other test process gets it.  Never write a port
+number in a test: two tests that run at the same time then use the same port.
 
 ```rust
 let locator = format!("tcp/127.0.0.1:{}", get_free_tcp_port());

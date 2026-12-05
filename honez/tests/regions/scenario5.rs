@@ -16,32 +16,47 @@
 //   R      R      R
 // R R R  R R R  R R R
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
-use predicates::Predicate;
 use honez::{
     query::{ConsolidationMode, QueryTarget},
     sample::SampleKind,
-    Wait,
+    Session, Wait,
 };
 use honez_config::WhatAmI::Router;
-use honez_core::{lazy_static, ztimeout};
+use honez_core::ztimeout;
 
-use crate::{loc, predicates_ext, skip_fmt, unbounded_sink, Node};
+use crate::{loc, router_sources, skip_fmt, unbounded_sink, Node};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-lazy_static! {
-    static ref STORAGE: tracing_capture::SharedStorage = tracing_capture::SharedStorage::default();
-}
-
 fn init_tracing_subscriber() {
-    use tracing_subscriber::layer::SubscriberExt;
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter("debug,honez::net::routing::dispatcher=trace")
         .finish();
-    let subscriber = subscriber.with(tracing_capture::CaptureLayer::new(&STORAGE));
     tracing::subscriber::set_global_default(subscriber).ok();
+}
+
+/// Asserts which routers each router of a subregion knows as the sources of the entities of
+/// `kind` on the key expression `test`: its gateway and the routers of its subregion, and no
+/// other router. Each element of `subregions` is a gateway and then the routers of its subregion.
+///
+/// The entities of the other subregions have one source, the gateway. This does not depend on
+/// the order in which the links of a router open. The number of declarations that a router
+/// receives does: a router that has a link with a new router, and does not know the link of the
+/// gateway with that router yet, sends the declaration of the gateway to the new router, and
+/// then the gateway sends it too.
+async fn assert_sources(kind: &str, subregions: [[&Session; 4]; 3]) {
+    for subregion in subregions {
+        let sources = subregion
+            .iter()
+            .map(|session| session.zid().to_string())
+            .collect::<HashSet<_>>();
+
+        for router in &subregion[1..] {
+            assert_eq!(router_sources(router, kind, "test").await, sources);
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -136,19 +151,15 @@ async fn test_regions_scenario5_order1_putsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "51aa9110", "51aa9120", "51aa9130", "51aa9210", "51aa9220", "51aa9230", "51aa9310",
-        "51aa9320", "51aa9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3, // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -253,19 +264,15 @@ async fn test_regions_scenario5_order1_pubsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "51ab9110", "51ab9120", "51ab9130", "51ab9210", "51ab9220", "51ab9230", "51ab9310",
-        "51ab9320", "51ab9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3,
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -348,19 +355,15 @@ async fn test_regions_scenario5_order1_getque() {
         }
     })};
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "51ac9110", "51ac9120", "51ac9130", "51ac9210", "51ac9220", "51ac9230", "51ac9310",
-        "51ac9320", "51ac9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3, // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -453,19 +456,15 @@ async fn test_regions_scenario5_order1_queque() {
         }
     });
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "51ad9110", "51ad9120", "51ad9130", "51ad9210", "51ad9220", "51ad9230", "51ad9310",
-        "51ad9320", "51ad9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -640,7 +639,7 @@ async fn test_regions_scenario5_order2_putsub() {
         .region("main")
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
-    let _z9300 = ztimeout!(Node::new(Router, "52aa9300")
+    let z9300 = ztimeout!(Node::new(Router, "52aa9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -685,19 +684,15 @@ async fn test_regions_scenario5_order2_putsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "52aa9110", "52aa9120", "52aa9130", "52aa9210", "52aa9220", "52aa9230", "52aa9310",
-        "52aa9320", "52aa9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3 // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -769,7 +764,7 @@ async fn test_regions_scenario5_order2_pubsub() {
         .region("main")
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
-    let _z9300 = ztimeout!(Node::new(Router, "52ab9300")
+    let z9300 = ztimeout!(Node::new(Router, "52ab9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -814,19 +809,15 @@ async fn test_regions_scenario5_order2_pubsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "52ab9110", "52ab9120", "52ab9130", "52ab9210", "52ab9220", "52ab9230", "52ab9310",
-        "52ab9320", "52ab9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -888,7 +879,7 @@ async fn test_regions_scenario5_order2_getque() {
         .region("main")
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
-    let _z9300 = ztimeout!(Node::new(Router, "52ac9300")
+    let z9300 = ztimeout!(Node::new(Router, "52ac9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -921,19 +912,15 @@ async fn test_regions_scenario5_order2_getque() {
         }
     })};
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "52ac9110", "52ac9120", "52ac9130", "52ac9210", "52ac9220", "52ac9230", "52ac9310",
-        "52ac9320", "52ac9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3 // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1005,7 +992,7 @@ async fn test_regions_scenario5_order2_queque() {
         .region("main")
         .gateway("{south:[{filters:[{negated:true,region_names:[\"main\"]}]}]}")
         .open());
-    let _z9300 = ztimeout!(Node::new(Router, "52ad9300")
+    let z9300 = ztimeout!(Node::new(Router, "52ad9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -1038,19 +1025,15 @@ async fn test_regions_scenario5_order2_queque() {
         }
     });
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "52ad9110", "52ad9120", "52ad9130", "52ad9210", "52ad9220", "52ad9230", "52ad9310",
-        "52ad9320", "52ad9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1235,7 +1218,7 @@ async fn test_regions_scenario5_order3_putsub() {
         let s9330 = z9330.declare_subscriber("test").with(unbounded_sink()).await.unwrap();
     }
 
-    let _z9300 = ztimeout!(Node::new(Router, "53aa9300")
+    let z9300 = ztimeout!(Node::new(Router, "53aa9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -1280,19 +1263,15 @@ async fn test_regions_scenario5_order3_putsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "53aa9110", "53aa9120", "53aa9130", "53aa9210", "53aa9220", "53aa9230", "53aa9310",
-        "53aa9320", "53aa9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3 // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1362,7 +1341,7 @@ async fn test_regions_scenario5_order3_pubsub() {
     let p9320 = z9320.declare_publisher("test").await.unwrap();
     let p9330 = z9330.declare_publisher("test").await.unwrap();
 
-    let _z9300 = ztimeout!(Node::new(Router, "53ab9300")
+    let z9300 = ztimeout!(Node::new(Router, "53ab9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -1407,19 +1386,15 @@ async fn test_regions_scenario5_order3_pubsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "53ab9110", "53ab9120", "53ab9130", "53ab9210", "53ab9220", "53ab9230", "53ab9310",
-        "53ab9320", "53ab9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1479,7 +1454,7 @@ async fn test_regions_scenario5_order3_getque() {
         let _q9330 = z9330.declare_queryable("test").callback(|q| Wait::wait(q.reply("test", "9330")).unwrap()).await.unwrap();
     }
 
-    let _z9300 = ztimeout!(Node::new(Router, "53ac9300")
+    let z9300 = ztimeout!(Node::new(Router, "53ac9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -1512,19 +1487,15 @@ async fn test_regions_scenario5_order3_getque() {
         }
     })};
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "53ac9110", "53ac9120", "53ac9130", "53ac9210", "53ac9220", "53ac9230", "53ac9310",
-        "53ac9320", "53ac9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3, // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1594,7 +1565,7 @@ async fn test_regions_scenario5_order3_queque() {
         let q9330 = z9330.declare_querier("test").target(QueryTarget::All).consolidation(ConsolidationMode::None).await.unwrap();
     }
 
-    let _z9300 = ztimeout!(Node::new(Router, "53ad9300")
+    let z9300 = ztimeout!(Node::new(Router, "53ad9300")
         .endpoints(
             "tcp/0.0.0.0:0",
             &[
@@ -1627,19 +1598,15 @@ async fn test_regions_scenario5_order3_queque() {
         }
     });
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "53ad9110", "53ad9120", "53ad9130", "53ad9210", "53ad9220", "53ad9230", "53ad9310",
-        "53ad9320", "53ad9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1861,19 +1828,15 @@ async fn test_regions_scenario5_order4_putsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "54aa9110", "54aa9120", "54aa9130", "54aa9210", "54aa9220", "54aa9230", "54aa9310",
-        "54aa9320", "54aa9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3, // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -1983,19 +1946,15 @@ async fn test_regions_scenario5_order4_pubsub() {
             .all(|sub| sub.unique_timestamps())
     );
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "54ab9110", "54ab9120", "54ab9130", "54ab9210", "54ab9220", "54ab9230", "54ab9310",
-        "54ab9320", "54ab9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_subscriber(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "subscriber",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -2082,19 +2041,15 @@ async fn test_regions_scenario5_order4_getque() {
         }
     })};
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "54ac9110", "54ac9120", "54ac9130", "54ac9210", "54ac9220", "54ac9230", "54ac9310",
-        "54ac9320", "54ac9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3, // we should receive 3 declarations (1 from each of 2 routers within the sub-region, and 1 from the main region)
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -2192,19 +2147,15 @@ async fn test_regions_scenario5_order4_queque() {
         }
     });
 
-    let s = STORAGE.lock();
-
-    for zid in [
-        "54ad9110", "54ad9120", "54ad9130", "54ad9210", "54ad9220", "54ad9230", "54ad9310",
-        "54ad9320", "54ad9330",
-    ] {
-        assert_eq!(
-            s.all_events()
-                .filter(|e| predicates_ext::register_queryable(zid, "test").eval(e))
-                .count(),
-            3
-        );
-    }
+    assert_sources(
+        "queryable",
+        [
+            [&z9100, &z9110, &z9120, &z9130],
+            [&z9200, &z9210, &z9220, &z9230],
+            [&z9300, &z9310, &z9320, &z9330],
+        ],
+    )
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

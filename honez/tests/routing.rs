@@ -23,7 +23,7 @@ use std::{
 
 use itertools::Itertools;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
-use honez::{config::WhatAmI, qos::CongestionControl, Result, Session};
+use honez::{config::WhatAmI, qos::CongestionControl, Result, Session, Wait};
 use honez_config::{Config, ModeDependentValue, WhatAmIMatcher};
 use honez_core::ztimeout;
 use honez_link::EndPoint;
@@ -33,6 +33,18 @@ use honez_test::{get_free_tcp_port, get_tcp_locator};
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MSG_COUNT: usize = 50;
 const LIVELINESSGET_DELAY: Duration = Duration::from_millis(10);
+
+/// Gives the worker thread back to the runtime of the test.
+///
+/// A put, a liveliness declaration, and a query that no queryable answers do not wait, so a task
+/// that does one of them in a loop never gives its worker thread back. Only a worker thread that
+/// parks while no other thread holds the driver of the runtime fires its timers, and a worker
+/// thread that sleeps already does not wake when the driver becomes free. When the loop runs on
+/// the thread that held the driver, no timer fires: the tasks that sleep do not start and the
+/// timeout of the recipe does not end the test.
+async fn yield_to_runtime() {
+    tokio::task::yield_now().await;
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
@@ -97,6 +109,7 @@ impl Task {
                             let _ = res?;
                         }
                     }
+                    yield_to_runtime().await;
                 }
                 println!("Pub task done.");
             }
@@ -147,6 +160,7 @@ impl Task {
                             }
                         }
                     }
+                    yield_to_runtime().await;
                 }
                 if counter >= MSG_COUNT {
                     println!("Get got sufficient amount of messages. Done.");
@@ -214,6 +228,7 @@ impl Task {
                             }
                         }
                     }
+                    yield_to_runtime().await;
                 }
                 println!("LivelinessLoop task done.");
             }
@@ -394,6 +409,11 @@ impl Recipe {
                             Ok(session) => break session,
                             Err(err) => {
                                 tracing::error!(node = node.name, err = %err, "Failed to open session");
+                                // The recipe ended: it waits for each node, and has no use
+                                // for the session of this one.
+                                if token.is_cancelled() {
+                                    return Result::Ok(());
+                                }
                                 tokio::time::sleep(Duration::from_secs(1)).await;
                             }
                         }
@@ -1550,8 +1570,10 @@ async fn scouting_delay_regression() -> Result<()> {
 
     tokio::time::sleep(Duration::from_secs(1)).await;
 
-    // Measure how long open() takes. The regression causes a full 500ms delay.
-    let start = std::time::Instant::now();
+    // The regression makes open() wait for the full scouting delay. This delay is longer than
+    // the time that ztimeout! gives to open(), so an open() that waits for it fails, at each
+    // speed of the host. The future of open() is ready only after the session is open, so
+    // ztimeout! waits for a blocking task that opens the session.
     let peer2 = {
         let mut c = Config::default();
         c.connect
@@ -1559,18 +1581,15 @@ async fn scouting_delay_regression() -> Result<()> {
             .set(vec![router_endpoint.into()])
             .unwrap();
         c.scouting.multicast.set_enabled(Some(false)).unwrap();
+        c.scouting
+            .set_delay(Some(2 * TIMEOUT.as_millis() as u64))
+            .unwrap();
         let _ = c.set_mode(Some(WhatAmI::Peer));
-        ztimeout!(honez::open(c)).unwrap()
+        ztimeout!(tokio::task::spawn_blocking(move || honez::open(c).wait()))
+            .unwrap()
+            .unwrap()
     };
-    let elapsed = start.elapsed();
-    tracing::info!("Peer (2) ZID: {} (open took {:?})", peer2.zid(), elapsed);
-
-    // The scouting delay default is 500ms.
-    assert!(
-        elapsed < Duration::from_millis(400),
-        "zenoh.open() took {:?}, expected <400ms",
-        elapsed,
-    );
+    tracing::info!("Peer (2) ZID: {}", peer2.zid());
 
     peer2.close().await.unwrap();
     peer1.close().await.unwrap();

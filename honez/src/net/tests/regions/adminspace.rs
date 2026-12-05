@@ -14,19 +14,130 @@
 
 //! Tests involving the Adminspace.
 
-use std::collections::HashSet;
+use std::{
+    any::Any,
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
 
 use honez_buffers::buffer::SplitBuffer;
 use honez_protocol::{
-    core::{Region, WhatAmI},
+    core::{Region, Reliability, WhatAmI},
     network::{
         declare::queryable::ext::QueryableInfoType,
         interest::{InterestMode, InterestOptions},
+        Declare, Interest, Push, Request, Response, ResponseFinal,
     },
     honez::{PushBody, ResponseBody},
 };
 
-use super::{Connection, FaceDef, HarnessBuilder};
+use super::{query_request, Connection, FaceDef, HarnessBuilder};
+use crate::net::{
+    primitives::{EPrimitives, Primitives},
+    routing::{dispatcher::tables::TablesLock, RoutingContext},
+};
+
+/// An [`EPrimitives`] implementation that records, for each response that it gets, the key
+/// expression of the response and whether the routing tables have no lock at that time.
+struct TablesLockProbe {
+    tables: Arc<TablesLock>,
+    responses: Mutex<Vec<(String, bool)>>,
+}
+
+impl EPrimitives for TablesLockProbe {
+    fn send_interest(&self, _ctx: RoutingContext<&mut Interest>) -> bool {
+        false
+    }
+
+    fn send_declare(&self, _ctx: RoutingContext<&mut Declare>) -> bool {
+        false
+    }
+
+    fn send_push(&self, _msg: &mut Push, _reliability: Reliability) -> bool {
+        false
+    }
+
+    fn send_request(&self, _msg: &mut Request) -> bool {
+        false
+    }
+
+    fn send_response(&self, msg: &mut Response) -> bool {
+        let key_expr = msg.wire_expr.try_as_str().unwrap().to_string();
+        let has_no_lock = self.tables.tables.try_write().is_ok();
+        self.responses.lock().unwrap().push((key_expr, has_no_lock));
+        false
+    }
+
+    fn send_response_final(&self, _msg: &mut ResponseFinal) -> bool {
+        false
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// Verifies that the admin space holds no lock on the routing tables when it sends a reply.
+///
+/// The route of a reply reads the tables. When the admin space holds a read lock of its own and
+/// a writer waits for it (the declaration of an entity is one), that second read lock never
+/// comes: the query, the writer and each later user of the tables stop.
+#[test]
+fn test_replies_hold_no_lock_on_tables() {
+    let router = |zid: &str| {
+        HarnessBuilder::new()
+            .zid(zid.parse().unwrap())
+            .mode(WhatAmI::Router)
+            .subregions([Region::Local])
+            .start_adminspace(true)
+            .build()
+    };
+    let g0 = router("a0");
+    let g1 = router("a1");
+
+    let s = g1.new_session();
+    s.declare_subscriber(None, 1, "test");
+
+    Connection {
+        a: &g0,
+        b: &g1,
+        a2b: FaceDef::default().mode(WhatAmI::Router),
+        b2a: FaceDef::default().mode(WhatAmI::Router),
+    }
+    .establish()
+    .bi_fwd();
+
+    let probe = Arc::new(TablesLockProbe {
+        tables: g1.gateway.tables.clone(),
+        responses: Mutex::default(),
+    });
+    let face = g1.gateway.new_session(probe.clone());
+    for (id, key_expr) in [
+        "@/a1/router/**",
+        "@/a1/router/route/successor/src/a1/dst/a0",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        face.send_request(&mut query_request(id as u32, key_expr));
+    }
+
+    let responses = probe.responses.lock().unwrap();
+    for handler in ["/subscriber/", "/linkstate/", "/route/successor/"] {
+        assert!(
+            responses.iter().any(|(key, _)| key.contains(handler)),
+            "the admin space should reply on {handler}: {responses:?}"
+        );
+    }
+    assert_eq!(
+        responses
+            .iter()
+            .filter(|(_, has_no_lock)| !has_no_lock)
+            .collect::<Vec<_>>(),
+        Vec::<&(String, bool)>::new(),
+        "the admin space should send each reply with no lock on the tables"
+    );
+}
 
 #[test_case::test_matrix([WhatAmI::Router, WhatAmI::Peer])]
 fn test_sourced_entities_and_interests(mode: WhatAmI) {

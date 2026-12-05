@@ -25,7 +25,7 @@ use honez_protocol::{
 use honez_result::ZResult;
 use honez_transport::{unicast::TransportUnicast, TransportPeerEventHandler};
 
-use super::Primitives;
+use super::{send_declares_after, Primitives};
 use crate::net::routing::{
     dispatcher::face::Face,
     gateway::{InterceptorCacheValueType, Resource},
@@ -213,11 +213,7 @@ impl TransportPeerEventHandler for DeMux {
                 )?;
 
                 drop(wtables);
-                drop(ctrl_lock);
-
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
         }
 

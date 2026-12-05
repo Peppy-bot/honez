@@ -34,7 +34,8 @@ mod scenario7;
 mod scenario8;
 
 use std::{
-    sync::{Arc, RwLock},
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::{Arc, Mutex, RwLock},
     time::Duration,
 };
 
@@ -46,6 +47,7 @@ use honez::{
 };
 use honez_config::WhatAmI;
 use honez_core::ztimeout;
+use honez_test::get_free_udp_port;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -92,9 +94,12 @@ impl Node {
         self.listen(listen).connect(connect)
     }
 
-    pub fn multicast(self, group: &str) -> Self {
+    /// Enables the multicast scouting on the group of `address` (`<group>:<port>`), with the port
+    /// that [`held_multicast_address`] gives for `address`.
+    pub fn multicast(self, address: &str) -> Self {
+        let address = held_multicast_address(address);
         self.insert("scouting/multicast/enabled", "true")
-            .insert("scouting/multicast/address", &format!("\"{group}\""))
+            .insert("scouting/multicast/address", &format!("\"{address}\""))
     }
 
     pub fn gateway<S>(self, conf: S) -> Self
@@ -111,6 +116,110 @@ impl Node {
     pub async fn open(self) -> Session {
         ztimeout!(honez::open(self.c)).unwrap()
     }
+}
+
+/// Waits until each gateway knows each link between a gateway and a node of its south region.
+///
+/// Only the primary gateway of a node forwards the data and the queries of that node between
+/// the regions. The primary gateway is the gateway with the highest ZID of the gateways that have
+/// a link with the node. A gateway learns the links of a node from the linkstate of the region,
+/// which comes some time after the transports open. Until then, more than one gateway can take
+/// itself for the primary gateway, and a sample or a query then crosses the regions more than
+/// once.
+pub async fn wait_for_gateways(gateways: &[&Session], nodes: &[&Session]) {
+    let links = gateways
+        .iter()
+        .cartesian_product(nodes)
+        .map(|(gateway, node)| link(&gateway.zid().to_string(), &node.zid().to_string()))
+        .collect::<HashSet<_>>();
+
+    for gateway in gateways {
+        ztimeout!(async {
+            while !links.is_subset(&linkstate_links(gateway).await) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+    }
+}
+
+/// Returns the links of the linkstate networks of `session`, which its admin space gives in the
+/// DOT format.
+async fn linkstate_links(session: &Session) -> HashSet<(String, String)> {
+    let node = regex::Regex::new(r#"^\s*(\d+) \[ label = "(\w+)" \]$"#).unwrap();
+    let edge = regex::Regex::new(r"^\s*(\d+) -- (\d+) ").unwrap();
+
+    let replies = session
+        .get(format!("@/{}/*/linkstate/**", session.zid()))
+        .await
+        .unwrap();
+
+    let mut links = HashSet::new();
+    while let Ok(reply) = replies.recv_async().await {
+        let sample = reply.result().unwrap();
+        let dot = sample.payload().try_to_string().unwrap();
+        let zids = dot
+            .lines()
+            .filter_map(|line| node.captures(line))
+            .map(|node| (node[1].to_string(), node[2].to_string()))
+            .collect::<HashMap<_, _>>();
+        links.extend(
+            dot.lines()
+                .filter_map(|line| edge.captures(line))
+                .map(|edge| link(&zids[&edge[1]], &zids[&edge[2]])),
+        );
+    }
+    links
+}
+
+/// Returns a link in the form that does not depend on the order of its two nodes.
+fn link(zid: &str, other_zid: &str) -> (String, String) {
+    let (first, second) = if zid <= other_zid {
+        (zid, other_zid)
+    } else {
+        (other_zid, zid)
+    };
+    (first.to_string(), second.to_string())
+}
+
+/// Returns the routers that `session` knows as the sources of the entities of `kind`
+/// (`subscriber` or `queryable`) on `keyexpr`, which its admin space gives.
+pub async fn router_sources(session: &Session, kind: &str, keyexpr: &str) -> HashSet<String> {
+    let replies = session
+        .get(format!("@/{}/router/{kind}/{keyexpr}", session.zid()))
+        .await
+        .unwrap();
+    let reply = ztimeout!(replies.recv_async()).unwrap();
+    let sample = reply.result().unwrap();
+    let sources: serde_json::Value = serde_json::from_slice(&sample.payload().to_bytes()).unwrap();
+
+    sources["routers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|router| router.as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Returns the multicast address that the nodes of this process use for `address`
+/// (`<group>:<port>`): the group of `address`, and a port that [`get_free_udp_port`] holds for
+/// this process. Each call with the same `address` gives the same address.
+///
+/// The port of `address` names the scouting group of a region in a test. The nodes of another
+/// test process do not use the held port, so they do not find the nodes of the region. This is
+/// also true for the same test in a second test run on the host, which has the same groups and
+/// the same ZIDs.
+fn held_multicast_address(address: &str) -> String {
+    static HELD_ADDRESSES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+    let (group, _) = address
+        .rsplit_once(':')
+        .expect("a multicast address is <group>:<port>");
+    HELD_ADDRESSES
+        .lock()
+        .unwrap()
+        .entry(address.to_string())
+        .or_insert_with(|| format!("{group}:{}", get_free_udp_port()))
+        .clone()
 }
 
 #[macro_export]
