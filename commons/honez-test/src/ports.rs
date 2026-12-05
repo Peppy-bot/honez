@@ -198,8 +198,11 @@ mod tests {
 
     /// The variable that gives the directory of the lock files to a child process.
     const CHILD_LOCK_DIRECTORY: &str = "HONEZ_TEST_CHILD_LOCK_DIRECTORY";
+    /// The variable that gives the ports to examine to a child process, separated by commas.
+    const CHILD_PORTS: &str = "HONEZ_TEST_CHILD_PORTS";
     /// The start of a line on which a child process tells a port that it holds.
     const CHILD_HELD_PORT: &str = "held-port:";
+    const CHILD_COUNT: usize = 4;
     const CHILD_PORT_COUNT: usize = 3;
 
     /// A directory of lock files that only one test uses, so the test controls each lock in it.
@@ -321,13 +324,16 @@ mod tests {
     }
 
     /// A child process of `processes_that_examine_the_same_ports_hold_different_ports`. It holds
-    /// the first ports that it can of a sequence that is the same for each child, tells them, and
-    /// holds them until its standard input closes.
+    /// the first ports that it can of the ports of the parent, in the same order as each child,
+    /// tells them, and holds them until its standard input closes.
     #[test]
     #[ignore = "runs only as a child process of another test"]
     fn child_holds_ports_until_its_input_closes() {
         let lock_directory = PathBuf::from(std::env::var_os(CHILD_LOCK_DIRECTORY).unwrap());
-        let held: Vec<(u16, File)> = candidate_ports(0)
+        let ports = std::env::var(CHILD_PORTS).unwrap();
+        let held: Vec<(u16, File)> = ports
+            .split(',')
+            .map(|port| port.parse().unwrap())
             .filter_map(|port| try_hold(port, &lock_directory).map(|lock| (port, lock)))
             .take(CHILD_PORT_COUNT)
             .collect();
@@ -338,7 +344,7 @@ mod tests {
         io::stdin().read_to_end(&mut Vec::new()).unwrap();
     }
 
-    fn spawn_child(lock_directory: &Path) -> Child {
+    fn spawn_child(lock_directory: &Path, ports: &str) -> Child {
         Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -347,6 +353,7 @@ mod tests {
                 "--nocapture",
             ])
             .env(CHILD_LOCK_DIRECTORY, lock_directory)
+            .env(CHILD_PORTS, ports)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -365,12 +372,24 @@ mod tests {
     #[test]
     fn processes_that_examine_the_same_ports_hold_different_ports() {
         let lock_directory = PrivateLockDirectory::new("processes");
-        let mut children: Vec<Child> = (0..4).map(|_| spawn_child(&lock_directory.0)).collect();
+        // This process holds the ports in the shared directory, so the checks of the children
+        // bind no port that another test process holds.
+        let ports: Vec<u16> = (0..CHILD_COUNT * CHILD_PORT_COUNT)
+            .map(|_| get_free_tcp_port())
+            .collect();
+        let ports_of_children = ports.iter().map(u16::to_string).collect::<Vec<_>>();
+        let mut children: Vec<Child> = (0..CHILD_COUNT)
+            .map(|_| spawn_child(&lock_directory.0, &ports_of_children.join(",")))
+            .collect();
 
         let held: Vec<u16> = children.iter_mut().flat_map(read_held_ports).collect();
 
-        assert_eq!(held.len(), children.len() * CHILD_PORT_COUNT);
-        assert_eq!(held.iter().collect::<HashSet<_>>().len(), held.len());
+        // Each port goes to one child, and each child holds its share.
+        assert_eq!(held.len(), ports.len());
+        assert_eq!(
+            held.iter().collect::<HashSet<_>>(),
+            ports.iter().collect::<HashSet<_>>()
+        );
         for mut child in children {
             drop(child.stdin.take());
             assert!(child.wait().unwrap().success());
