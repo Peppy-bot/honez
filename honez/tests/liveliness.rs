@@ -3807,7 +3807,7 @@ async fn test_liveliness_regression_2_history() {
 async fn test_liveliness_regression_3() {
     use std::time::Duration;
 
-    use honez::sample::SampleKind;
+    use honez::{sample::SampleKind, Wait};
     use honez_config::WhatAmI;
     use honez_link::EndPoint;
 
@@ -3877,8 +3877,19 @@ async fn test_liveliness_regression_3() {
             .set(vec![router_endpoint.into(), peer_tok_endpoint.into()])
             .unwrap();
         c.scouting.multicast.set_enabled(Some(false)).unwrap();
+        // `open` returns when this peer has a link to the router and to each peer that the
+        // gossip names, and has their declarations: the subscriber below is then later than the
+        // two tokens. The scouting delay stops that wait, so it is longer than `TIMEOUT`: an
+        // `open` that does not get these links and declarations fails the test.
+        c.scouting
+            .set_delay(Some((TIMEOUT + TIMEOUT / 2).as_millis() as u64))
+            .unwrap();
         let _ = c.set_mode(Some(WhatAmI::Peer));
-        let s = ztimeout!(honez::open(c)).unwrap();
+        // `open` keeps its thread until it returns, so `ztimeout` applies to it on a blocking
+        // thread only.
+        let s = ztimeout!(tokio::task::spawn_blocking(move || honez::open(c).wait()))
+            .unwrap()
+            .unwrap();
         tracing::info!("Peer (sub) ZID: {}", s.zid());
         s
     };

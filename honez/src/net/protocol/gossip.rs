@@ -385,21 +385,23 @@ impl Gossip {
             if self.autoconnect.should_autoconnect(zid, whatami) {
                 // Connect discovered peers (only if locators are available)
                 if let Some(locators) = locators {
+                    // The connector of the discovered node starts here, before the connector of
+                    // `src` terminates at the end of this function: `open` waits for each
+                    // connector, so it cannot return between the two. A node that opened a
+                    // transport to this one gets a connector too: `open` waits for its
+                    // declarations, and its `DeclareFinal` terminates the connector. When that
+                    // `DeclareFinal` came first, the node has a terminated connector, which
+                    // `add_peer_connector_zid` keeps.
+                    strong_runtime
+                        .start_conditions()
+                        .add_peer_connector_zid(zid);
                     let runtime = strong_runtime.clone();
                     let wait_declares = self.wait_declares;
                     strong_runtime.spawn_abortable(async move {
-                        if runtime
-                            .manager()
-                            .get_transport_unicast(&zid)
-                            .await
-                            .is_none()
+                        if runtime.connect_peer(&zid, &locators).await
+                            && ((!wait_declares) || whatami != WhatAmI::Peer)
                         {
-                            runtime.start_conditions().add_peer_connector_zid(zid);
-                            if runtime.connect_peer(&zid, &locators).await
-                                && ((!wait_declares) || whatami != WhatAmI::Peer)
-                            {
-                                runtime.start_conditions().terminate_peer_connector_zid(zid);
-                            }
+                            runtime.start_conditions().terminate_peer_connector_zid(zid);
                         }
                     });
                 }
