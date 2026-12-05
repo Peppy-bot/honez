@@ -200,8 +200,10 @@ mod tests {
     const CHILD_LOCK_DIRECTORY: &str = "HONEZ_TEST_CHILD_LOCK_DIRECTORY";
     /// The variable that gives the ports to examine to a child process, separated by commas.
     const CHILD_PORTS: &str = "HONEZ_TEST_CHILD_PORTS";
-    /// The start of a line on which a child process tells a port that it holds.
+    /// The mark before each port that a child process holds.
     const CHILD_HELD_PORT: &str = "held-port:";
+    /// The mark after the last port that a child process holds.
+    const CHILD_END_OF_PORTS: &str = "end-of-held-ports";
     const CHILD_COUNT: usize = 4;
     const CHILD_PORT_COUNT: usize = 3;
 
@@ -340,6 +342,7 @@ mod tests {
         for (port, _lock) in &held {
             println!("{CHILD_HELD_PORT}{port}");
         }
+        println!("{CHILD_END_OF_PORTS}");
 
         io::stdin().read_to_end(&mut Vec::new()).unwrap();
     }
@@ -361,11 +364,15 @@ mod tests {
     }
 
     /// Reads the ports that a child process holds. The child holds them after the return.
+    ///
+    /// When libtest runs one test at a time, it writes `test <name> ... ` before the output of the
+    /// test, on the line of the first mark. So a mark can be at each position of its line.
     fn read_held_ports(child: &mut Child) -> Vec<u16> {
         BufReader::new(child.stdout.as_mut().unwrap())
             .lines()
-            .filter_map(|line| line.unwrap().strip_prefix(CHILD_HELD_PORT)?.parse().ok())
-            .take(CHILD_PORT_COUNT)
+            .map(|line| line.unwrap())
+            .take_while(|line| !line.contains(CHILD_END_OF_PORTS))
+            .filter_map(|line| line.split_once(CHILD_HELD_PORT)?.1.parse().ok())
             .collect()
     }
 
