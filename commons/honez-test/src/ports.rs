@@ -331,8 +331,13 @@ mod tests {
     #[test]
     #[ignore = "runs only as a child process of another test"]
     fn child_holds_ports_until_its_input_closes() {
-        let lock_directory = PathBuf::from(std::env::var_os(CHILD_LOCK_DIRECTORY).unwrap());
-        let ports = std::env::var(CHILD_PORTS).unwrap();
+        // A run of the ignored tests starts this test with no parent: it has no port to hold.
+        let (Some(lock_directory), Ok(ports)) = (
+            std::env::var_os(CHILD_LOCK_DIRECTORY).map(PathBuf::from),
+            std::env::var(CHILD_PORTS),
+        ) else {
+            return;
+        };
         let held: Vec<(u16, File)> = ports
             .split(',')
             .map(|port| port.parse().unwrap())
