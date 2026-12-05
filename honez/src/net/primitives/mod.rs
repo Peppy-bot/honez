@@ -16,6 +16,7 @@ mod mux;
 
 use std::{
     any::Any,
+    collections::HashSet,
     sync::{Arc, MutexGuard},
 };
 
@@ -99,13 +100,16 @@ impl QueuedDeclares {
             queues: vec![],
             unqueued: vec![],
         };
+        // The address of each face of `queues`, so that `send` sends each queue one time.
+        let mut queued_faces = HashSet::new();
         for (face, declare) in declares {
             match face.queue_declare(declare) {
                 Some(declare) => queued.unqueued.push((face, declare)),
-                None if !queued.queues.iter().any(|queue| is_same_face(queue, &face)) => {
-                    queued.queues.push(face)
+                None => {
+                    if queued_faces.insert(Arc::as_ptr(&face).cast::<()>()) {
+                        queued.queues.push(face);
+                    }
                 }
-                None => {}
             }
         }
         queued
@@ -128,13 +132,6 @@ pub(crate) fn send_declares_after(ctrl_lock: MutexGuard<'_, ()>, declares: Decla
     let queued = QueuedDeclares::new(&ctrl_lock, declares);
     drop(ctrl_lock);
     queued.send();
-}
-
-fn is_same_face(
-    face: &Arc<dyn EPrimitives + Send + Sync>,
-    other: &Arc<dyn EPrimitives + Send + Sync>,
-) -> bool {
-    Arc::as_ptr(face).cast::<()>() == Arc::as_ptr(other).cast::<()>()
 }
 
 #[derive(Default)]

@@ -625,6 +625,23 @@ mod tests {
     }
 
     #[test]
+    fn the_queue_of_each_face_is_sent_one_time() {
+        let ctrl_lock = Mutex::new(());
+        let (mux, sent, _transport) = recording_mux();
+        let (other_mux, other_sent, _other_transport) = recording_mux();
+        let mut declares = declarations_to(&mux, [1, 2]);
+        declares.extend(declarations_to(&other_mux, [3]));
+        declares.extend(declarations_to(&mux, [4]));
+
+        let queued = QueuedDeclares::new(&ctrl_lock.lock().unwrap(), declares);
+        assert_eq!(queued.queues.len(), 2);
+        queued.send();
+
+        assert_eq!(*sent.lock().unwrap(), vec![1, 2, 4]);
+        assert_eq!(*other_sent.lock().unwrap(), vec![3]);
+    }
+
+    #[test]
     fn a_declaration_sent_at_once_does_not_wait_for_the_queue() {
         let ctrl_lock = Mutex::new(());
         let sent = Arc::new(Mutex::new(vec![]));
