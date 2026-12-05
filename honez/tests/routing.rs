@@ -34,6 +34,18 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const MSG_COUNT: usize = 50;
 const LIVELINESSGET_DELAY: Duration = Duration::from_millis(10);
 
+/// Gives the worker thread back to the runtime of the test.
+///
+/// A put, a liveliness declaration, and a query that no queryable answers do not wait, so a task
+/// that does one of them in a loop never gives its worker thread back. Only a worker thread that
+/// parks while no other thread holds the driver of the runtime fires its timers, and a worker
+/// thread that sleeps already does not wake when the driver becomes free. When the loop runs on
+/// the thread that held the driver, no timer fires: the tasks that sleep do not start and the
+/// timeout of the recipe does not end the test.
+async fn yield_to_runtime() {
+    tokio::task::yield_now().await;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
     Pub(String, usize),
@@ -97,6 +109,7 @@ impl Task {
                             let _ = res?;
                         }
                     }
+                    yield_to_runtime().await;
                 }
                 println!("Pub task done.");
             }
@@ -147,6 +160,7 @@ impl Task {
                             }
                         }
                     }
+                    yield_to_runtime().await;
                 }
                 if counter >= MSG_COUNT {
                     println!("Get got sufficient amount of messages. Done.");
@@ -214,6 +228,7 @@ impl Task {
                             }
                         }
                     }
+                    yield_to_runtime().await;
                 }
                 println!("LivelinessLoop task done.");
             }
