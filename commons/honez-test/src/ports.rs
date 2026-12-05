@@ -123,14 +123,37 @@ fn shared_lock_directory() -> PathBuf {
     let directory = std::env::temp_dir().join(LOCK_DIRECTORY);
     fs::create_dir_all(&directory)
         .unwrap_or_else(|error| panic!("Cannot create {}: {error}", directory.display()));
-    // Only the owner of the directory can change its mode. When this user is not the owner, the
-    // owner already gave the access.
     #[cfg(unix)]
-    let _ = fs::set_permissions(
-        &directory,
-        <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o777),
-    );
+    share(&directory);
     directory
+}
+
+/// Gives `directory` the mode of a shared temporary directory. Each user of the host can add a
+/// lock file, and the sticky bit keeps a user from removing the lock file of another user, which a
+/// process of that user can hold.
+///
+/// Only the owner of the directory can change its mode: when this user is not the owner, the owner
+/// already set it. The mode changes only on the directory at the path. The open directory must be
+/// the inode that the path names without a symbolic link, so the target of a link that another
+/// user put at the path, or puts there during the call, keeps its mode.
+#[cfg(unix)]
+fn share(directory: &Path) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let Ok(opened) = File::open(directory) else {
+        return;
+    };
+    let (Ok(opened_metadata), Ok(path_metadata)) =
+        (opened.metadata(), fs::symlink_metadata(directory))
+    else {
+        return;
+    };
+    let is_the_directory_at_the_path = path_metadata.is_dir()
+        && (opened_metadata.dev(), opened_metadata.ino())
+            == (path_metadata.dev(), path_metadata.ino());
+    if is_the_directory_at_the_path {
+        let _ = opened.set_permissions(fs::Permissions::from_mode(0o1777));
+    }
 }
 
 /// Opens the lock file of a port. A lock needs no write access, so a file that another user owns
@@ -202,6 +225,40 @@ mod tests {
         candidates
             .iter()
             .find_map(|port| try_hold(*port, lock_directory).map(|lock| (*port, lock)))
+    }
+
+    #[cfg(unix)]
+    fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+
+        fs::metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shared_directory_is_writable_by_each_user_with_the_sticky_bit() {
+        let directory = PrivateLockDirectory::new("shared");
+
+        share(&directory.0);
+
+        assert_eq!(mode_of(&directory.0), 0o1777);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_target_of_a_symbolic_link_at_the_path_keeps_its_mode() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let directory = PrivateLockDirectory::new("link");
+        let target = directory.0.join("target");
+        let link = directory.0.join("link");
+        fs::create_dir(&target).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(&target, &link).unwrap();
+
+        share(&link);
+
+        assert_eq!(mode_of(&target), 0o700);
     }
 
     #[test]
