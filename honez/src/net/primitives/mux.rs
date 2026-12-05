@@ -489,32 +489,8 @@ impl EPrimitives for McastMux {
 mod declare_queue_tests {
     use std::sync::{Mutex, TryLockError};
 
-    use honez_protocol::network::{
-        declare::{self, DeclareBody, DeclareToken},
-        Declare,
-    };
-
     use super::*;
-
-    pub(super) fn token_declaration(id: u32) -> RoutingContext<Declare> {
-        RoutingContext::new(Declare {
-            interest_id: None,
-            ext_qos: declare::ext::QoSType::DECLARE,
-            ext_tstamp: None,
-            ext_nodeid: declare::ext::NodeIdType::DEFAULT,
-            body: DeclareBody::DeclareToken(DeclareToken {
-                id,
-                wire_expr: "test".into(),
-            }),
-        })
-    }
-
-    pub(super) fn token_id(declare: &Declare) -> u32 {
-        match &declare.body {
-            DeclareBody::DeclareToken(token) => token.id,
-            body => panic!("the test sends token declarations only, not {body:?}"),
-        }
-    }
+    use crate::net::primitives::test_helpers::{token_declaration, token_id};
 
     pub(super) fn is_locked<T>(lock: &Mutex<T>) -> bool {
         matches!(lock.try_lock(), Err(TryLockError::WouldBlock))
@@ -544,48 +520,29 @@ mod declare_queue_tests {
 mod tests {
     use std::{
         any::Any,
-        sync::{Arc, Mutex, OnceLock, Weak},
+        sync::{Arc, Mutex},
     };
 
     use honez_protocol::{
-        core::{Reliability, WhatAmI, ZenohIdProto},
+        core::Reliability,
         network::{
             interest::Interest, Declare, NetworkBody, NetworkMessage, Push, Request, Response,
             ResponseFinal,
         },
     };
-    use honez_transport::unicast::test_helpers::mock_transport_unicast;
 
-    use super::{
-        declare_queue_tests::{is_locked, token_declaration, token_id},
-        *,
+    use super::{declare_queue_tests::is_locked, *};
+    use crate::net::primitives::{
+        send_declares_after,
+        test_helpers::{mux_with, token_declaration, token_id},
+        Declares, QueuedDeclares,
     };
-    use crate::net::primitives::{send_declares_after, Declares, QueuedDeclares};
 
     fn sent_token_id(msg: &NetworkMessage) -> u32 {
         match &msg.body {
             NetworkBody::Declare(declare) => token_id(declare),
             body => panic!("the test sends declarations only, not {body:?}"),
         }
-    }
-
-    /// A [`Mux`] on a mock transport that gives each message it gets to `on_schedule`.
-    fn mux_with(
-        on_schedule: impl Fn(&Mux, NetworkMessage) + Send + Sync + 'static,
-    ) -> (Arc<Mux>, impl Sized) {
-        let mux_of_transport = Arc::new(OnceLock::<Weak<Mux>>::new());
-        let mux_to_read = mux_of_transport.clone();
-        let (transport, transport_guard) = mock_transport_unicast(
-            ZenohIdProto::rand(),
-            WhatAmI::Peer,
-            Arc::new(move |msg| {
-                let mux = mux_to_read.get().and_then(Weak::upgrade).unwrap();
-                on_schedule(&mux, msg);
-            }),
-        );
-        let mux = Arc::new(Mux::new(transport, InterceptorsChain::empty()));
-        assert!(mux_of_transport.set(Arc::downgrade(&mux)).is_ok());
-        (mux, transport_guard)
     }
 
     /// A [`Mux`] that records the token id of each declaration that goes out.

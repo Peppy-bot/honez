@@ -13,6 +13,8 @@
 //
 mod demux;
 mod mux;
+#[cfg(test)]
+pub(crate) mod test_helpers;
 
 use std::{
     any::Any,
