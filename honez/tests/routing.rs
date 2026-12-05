@@ -409,6 +409,11 @@ impl Recipe {
                             Ok(session) => break session,
                             Err(err) => {
                                 tracing::error!(node = node.name, err = %err, "Failed to open session");
+                                // The recipe ended: it waits for each node, and has no use
+                                // for the session of this one.
+                                if token.is_cancelled() {
+                                    return Result::Ok(());
+                                }
                                 tokio::time::sleep(Duration::from_secs(1)).await;
                             }
                         }
