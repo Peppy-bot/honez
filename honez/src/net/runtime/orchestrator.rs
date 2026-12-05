@@ -120,11 +120,18 @@ impl StartConditions {
         }
     }
 
+    /// Gives its node to the connector `idx`. The messages of the node come on another thread, so
+    /// the node can be terminated before its connector knows it: the connector then terminates.
     pub(crate) fn set_peer_connector_zid(&self, idx: usize, zid: ZenohIdProto) {
         let mut peer_connectors = zlock!(self.peer_connectors);
+        let terminated = peer_connectors
+            .iter()
+            .any(|pc| pc.zid == Some(zid) && pc.terminated);
         if let Some(peer_connector) = peer_connectors.get_mut(idx) {
             peer_connector.zid = Some(zid);
+            peer_connector.terminated |= terminated;
         }
+        self.notify_if_all_terminated(&peer_connectors);
     }
 
     pub(crate) fn terminate_peer_connector(&self, idx: usize) {
@@ -132,21 +139,28 @@ impl StartConditions {
         if let Some(peer_connector) = peer_connectors.get_mut(idx) {
             peer_connector.terminated = true;
         }
-        if peer_connectors.iter().all(|pc| pc.terminated) {
-            self.notify.notify_one()
-        }
+        self.notify_if_all_terminated(&peer_connectors);
     }
 
+    /// Terminates each connector of the node `zid`: a configured endpoint and the gossip can each
+    /// start one. With no connector, it records the node, for a connector that gets it later.
     pub(crate) fn terminate_peer_connector_zid(&self, zid: ZenohIdProto) {
         let mut peer_connectors = zlock!(self.peer_connectors);
-        if let Some(peer_connector) = peer_connectors.iter_mut().find(|pc| pc.zid == Some(zid)) {
+        let mut known = false;
+        for peer_connector in peer_connectors.iter_mut().filter(|pc| pc.zid == Some(zid)) {
             peer_connector.terminated = true;
-        } else {
+            known = true;
+        }
+        if !known {
             peer_connectors.push(PeerConnector {
                 zid: Some(zid),
                 terminated: true,
             })
         }
+        self.notify_if_all_terminated(&peer_connectors);
+    }
+
+    fn notify_if_all_terminated(&self, peer_connectors: &[PeerConnector]) {
         if peer_connectors.iter().all(|pc| pc.terminated) {
             self.notify.notify_one()
         }
@@ -1589,6 +1603,55 @@ mod tests {
 
     use super::*;
     use crate::{net::runtime::RuntimeBuilder, Config};
+
+    /// True when each connector is terminated: `open` then stops its wait for them.
+    fn are_met(start_conditions: &StartConditions) -> bool {
+        start_conditions.notified().now_or_never().is_some()
+    }
+
+    /// The link state or the `DeclareFinal` of a node comes on a thread of the transport, and
+    /// can come before the task of the connector gives the node to the connector.
+    #[test]
+    fn connector_terminates_when_its_node_terminated_before() {
+        let start_conditions = StartConditions::default();
+        let zid = ZenohIdProto::rand();
+        let idx = start_conditions.add_peer_connector();
+
+        start_conditions.terminate_peer_connector_zid(zid);
+        assert!(!are_met(&start_conditions));
+
+        start_conditions.set_peer_connector_zid(idx, zid);
+        assert!(are_met(&start_conditions));
+    }
+
+    /// The gossip can name a node while the connector of a configured endpoint connects to it:
+    /// the node then has two connectors.
+    #[test]
+    fn each_connector_of_a_node_terminates() {
+        let start_conditions = StartConditions::default();
+        let zid = ZenohIdProto::rand();
+        let idx = start_conditions.add_peer_connector();
+        start_conditions.add_peer_connector_zid(zid);
+        start_conditions.set_peer_connector_zid(idx, zid);
+        assert!(!are_met(&start_conditions));
+
+        start_conditions.terminate_peer_connector_zid(zid);
+        assert!(are_met(&start_conditions));
+    }
+
+    #[test]
+    fn connector_of_another_node_stays() {
+        let start_conditions = StartConditions::default();
+        let (terminated_zid, zid) = (ZenohIdProto::rand(), ZenohIdProto::rand());
+        let idx = start_conditions.add_peer_connector();
+
+        start_conditions.terminate_peer_connector_zid(terminated_zid);
+        start_conditions.set_peer_connector_zid(idx, zid);
+        assert!(!are_met(&start_conditions));
+
+        start_conditions.terminate_peer_connector_zid(zid);
+        assert!(are_met(&start_conditions));
+    }
 
     #[tokio::test]
     async fn empty_scouted_locators_do_not_leave_connection_pending() {
