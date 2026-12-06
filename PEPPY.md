@@ -22,7 +22,9 @@ Each pull request and each commit of `main` runs the workflow `tests` (`.github/
 - the memory leak check `ci/valgrind-check`;
 - the job `rename`: the tests of `honez-rename/`, and `honez-rename/rename_to_honez.py --check`, which fails when the tree has a zenoh name to rename.
 
-Its job `all` passes only when all the tests pass. The ruleset "Pull requests into main pass the tests" of the repository requires the check `all` for a merge into `main`.
+Its first job, `scope`, runs `.github/scripts/scope.py`, which decides whether the change reaches the code that the tests build. A pull request that changes metadata alone (the code owners, the other workflows, the templates, the review, agent and editor settings, and outside every crate the documentation, the licence and `.gitignore`) skips the tests of zenoh and the memory leak check. The jobs `rename` and `lockfile` run on each pull request.
+
+Its job `all` passes when no job failed or was cancelled. The ruleset "Pull requests into main pass the tests" of the repository requires the check `all` for a merge into `main`.
 
 ## Releases
 
