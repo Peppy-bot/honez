@@ -1,0 +1,20 @@
+# A change to CI (the workflows, their lockfile and this file), to the agent
+# settings (.claude/ and .mcp.json, at any depth) or to the rules of
+# OpenCodeReview (.opencodereview/) needs the review of an owner. Each
+# workflow file can name the environment open-code-review, which holds the
+# private key of the App `peppy-open-code-review`. .claude/ holds the hooks
+# and the permissions of the agents, and .mcp.json starts processes, on the
+# machine of each developer. .opencodereview/ gives the rules of each later
+# review.
+#
+# The App approves a pull request when no finding of its review is open. Its
+# approval does not count for a file with an owner, so a person approves each
+# change of these files. Each other file has no owner.
+#
+# The pattern .claude takes a symbolic link of that name, which .claude/ does
+# not.
+/.github/ @Peppy-bot/peppy-super-admin
+.claude/ @Peppy-bot/peppy-super-admin
+.claude @Peppy-bot/peppy-super-admin
+.mcp.json @Peppy-bot/peppy-super-admin
+/.opencodereview/ @Peppy-bot/peppy-super-admin
