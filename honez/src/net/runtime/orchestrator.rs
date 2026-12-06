@@ -120,11 +120,18 @@ impl StartConditions {
         }
     }
 
+    /// Gives its node to the connector `idx`. The messages of the node come on another thread, so
+    /// the node can be terminated before its connector knows it: the connector then terminates.
     pub(crate) fn set_peer_connector_zid(&self, idx: usize, zid: ZenohIdProto) {
         let mut peer_connectors = zlock!(self.peer_connectors);
+        let terminated = peer_connectors
+            .iter()
+            .any(|pc| pc.zid == Some(zid) && pc.terminated);
         if let Some(peer_connector) = peer_connectors.get_mut(idx) {
             peer_connector.zid = Some(zid);
+            peer_connector.terminated |= terminated;
         }
+        self.notify_if_all_terminated(&peer_connectors);
     }
 
     pub(crate) fn terminate_peer_connector(&self, idx: usize) {
@@ -132,21 +139,28 @@ impl StartConditions {
         if let Some(peer_connector) = peer_connectors.get_mut(idx) {
             peer_connector.terminated = true;
         }
-        if peer_connectors.iter().all(|pc| pc.terminated) {
-            self.notify.notify_one()
-        }
+        self.notify_if_all_terminated(&peer_connectors);
     }
 
+    /// Terminates each connector of the node `zid`: a configured endpoint and the gossip can each
+    /// start one. With no connector, it records the node, for a connector that gets it later.
     pub(crate) fn terminate_peer_connector_zid(&self, zid: ZenohIdProto) {
         let mut peer_connectors = zlock!(self.peer_connectors);
-        if let Some(peer_connector) = peer_connectors.iter_mut().find(|pc| pc.zid == Some(zid)) {
+        let mut known = false;
+        for peer_connector in peer_connectors.iter_mut().filter(|pc| pc.zid == Some(zid)) {
             peer_connector.terminated = true;
-        } else {
+            known = true;
+        }
+        if !known {
             peer_connectors.push(PeerConnector {
                 zid: Some(zid),
                 terminated: true,
             })
         }
+        self.notify_if_all_terminated(&peer_connectors);
+    }
+
+    fn notify_if_all_terminated(&self, peer_connectors: &[PeerConnector]) {
         if peer_connectors.iter().all(|pc| pc.terminated) {
             self.notify.notify_one()
         }
@@ -1589,6 +1603,214 @@ mod tests {
 
     use super::*;
     use crate::{net::runtime::RuntimeBuilder, Config};
+
+    /// True when each connector is terminated: `open` then stops its wait for them.
+    fn are_met(start_conditions: &StartConditions) -> bool {
+        start_conditions.notified().now_or_never().is_some()
+    }
+
+    /// The link state or the `DeclareFinal` of a node comes on a thread of the transport, and
+    /// can come before the task of the connector gives the node to the connector.
+    #[test]
+    fn connector_terminates_when_its_node_terminated_before() {
+        let start_conditions = StartConditions::default();
+        let zid = ZenohIdProto::rand();
+        let idx = start_conditions.add_peer_connector();
+
+        start_conditions.terminate_peer_connector_zid(zid);
+        assert!(!are_met(&start_conditions));
+
+        start_conditions.set_peer_connector_zid(idx, zid);
+        assert!(are_met(&start_conditions));
+    }
+
+    /// The gossip can name a node while the connector of a configured endpoint connects to it:
+    /// the node then has two connectors.
+    #[test]
+    fn each_connector_of_a_node_terminates() {
+        let start_conditions = StartConditions::default();
+        let zid = ZenohIdProto::rand();
+        let idx = start_conditions.add_peer_connector();
+        start_conditions.add_peer_connector_zid(zid);
+        start_conditions.set_peer_connector_zid(idx, zid);
+        assert!(!are_met(&start_conditions));
+
+        start_conditions.terminate_peer_connector_zid(zid);
+        assert!(are_met(&start_conditions));
+    }
+
+    #[test]
+    fn connector_of_another_node_stays() {
+        let start_conditions = StartConditions::default();
+        let (terminated_zid, zid) = (ZenohIdProto::rand(), ZenohIdProto::rand());
+        let idx = start_conditions.add_peer_connector();
+
+        start_conditions.terminate_peer_connector_zid(terminated_zid);
+        start_conditions.set_peer_connector_zid(idx, zid);
+        assert!(!are_met(&start_conditions));
+
+        start_conditions.terminate_peer_connector_zid(zid);
+        assert!(are_met(&start_conditions));
+    }
+
+    /// The gossip gives a connector to each node that it names, and `open` waits for it.
+    #[cfg(all(feature = "internal", feature = "test"))]
+    mod gossip {
+        use std::any::Any;
+
+        use honez_config::ZenohId;
+        use honez_core::ztimeout;
+        use honez_keyexpr::keyexpr;
+        use honez_protocol::network::{declare::DeclareBody, NetworkBodyMut, NetworkMessageMut};
+        use honez_transport::{multicast::TransportMulticast, unicast::TransportUnicast};
+
+        use super::*;
+        use crate::{net::routing::interceptor::*, Session};
+
+        const TIMEOUT: Duration = Duration::from_secs(60);
+
+        /// A node with no multicast scouting, which listens on the loopback and connects to
+        /// `connect` only.
+        fn config(mode: WhatAmI, connect: Option<&Session>) -> Config {
+            let mut config = Config::default();
+            config.set_mode(Some(mode)).unwrap();
+            config.scouting.multicast.set_enabled(Some(false)).unwrap();
+            config
+                .listen
+                .endpoints
+                .set(vec!["tcp/127.0.0.1:0".parse().unwrap()])
+                .unwrap();
+            if let Some(node) = connect {
+                let locator = node.static_runtime().unwrap().get_locators().pop();
+                let endpoint = locator.expect("the node listens").to_endpoint();
+                config.connect.endpoints.set(vec![endpoint.into()]).unwrap();
+            }
+            config
+        }
+
+        /// A peer that connects to `connect` and to no node that the gossip names.
+        fn peer_config(connect: &Session) -> Config {
+            let mut config = config(WhatAmI::Peer, Some(connect));
+            config
+                .insert_json5("scouting/gossip/autoconnect", r#"{ peer: [] }"#)
+                .unwrap();
+            config
+        }
+
+        /// Waits until `open` of `session` waits for a connector of `node`.
+        async fn wait_for_connector(session: &Session, node: &Session) {
+            let start_conditions = session.static_runtime().unwrap().start_conditions();
+            let zid = ZenohIdProto::from(node.zid());
+            let waits_for_node = || {
+                zlock!(start_conditions.peer_connectors)
+                    .iter()
+                    .any(|pc| pc.zid == Some(zid) && !pc.terminated)
+            };
+            ztimeout!(async {
+                while !waits_for_node() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            });
+        }
+
+        /// The thread that reads the link state of a node gives the node its connector before it
+        /// terminates the connector of the sender of the link state, so `open` cannot return
+        /// between the two. The test holds the lock of the transports of the session: a task
+        /// that reads them before it gives the connector cannot give it.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn discovered_peer_gets_its_connector_while_the_transports_are_held() {
+            honez_util::init_log_from_env_or("error");
+
+            let router = ztimeout!(crate::open(config(WhatAmI::Router, None))).unwrap();
+            let session = ztimeout!(crate::open(config(WhatAmI::Peer, Some(&router)))).unwrap();
+            let runtime = session.static_runtime().unwrap();
+            let transports = ztimeout!(runtime.manager().hold_transports_unicast_lock());
+
+            // The router sends the link state of `peer` to `session`.
+            let peer = ztimeout!(crate::open(peer_config(&router))).unwrap();
+            wait_for_connector(&session, &peer).await;
+            drop(transports);
+
+            ztimeout!(peer.close()).unwrap();
+            ztimeout!(session.close()).unwrap();
+            ztimeout!(router.close()).unwrap();
+        }
+
+        /// Drops each `DeclareFinal` that comes to the node, so no connector that waits for the
+        /// declarations of a node terminates.
+        #[derive(Clone)]
+        struct DropDeclareFinal;
+
+        impl InterceptorFactoryTrait for DropDeclareFinal {
+            fn new_transport_unicast(
+                &self,
+                _transport: &TransportUnicast,
+            ) -> (Option<IngressInterceptor>, Option<EgressInterceptor>) {
+                (Some(Box::new(self.clone())), None)
+            }
+
+            fn new_transport_multicast(
+                &self,
+                _transport: &TransportMulticast,
+            ) -> Option<EgressInterceptor> {
+                None
+            }
+
+            fn new_peer_multicast(
+                &self,
+                _transport: &TransportMulticast,
+            ) -> Option<IngressInterceptor> {
+                None
+            }
+        }
+
+        impl InterceptorTrait for DropDeclareFinal {
+            fn compute_keyexpr_cache(
+                &self,
+                _key_expr: &keyexpr,
+            ) -> Option<Box<dyn Any + Send + Sync>> {
+                None
+            }
+
+            fn intercept(
+                &self,
+                msg: &mut NetworkMessageMut,
+                _ctx: &mut dyn InterceptorContext,
+            ) -> bool {
+                !matches!(
+                    &msg.body,
+                    NetworkBodyMut::Declare(declare)
+                        if matches!(declare.body, DeclareBody::DeclareFinal(_))
+                )
+            }
+        }
+
+        /// A node that opens a transport to this one before the gossip names it gets a connector
+        /// too, so `open` waits for its declarations. The link state of a node names the node.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn connected_peer_gets_its_connector_when_the_gossip_names_it() {
+            honez_util::init_log_from_env_or("error");
+            let zid = ZenohId::from_str("f337").unwrap();
+            crate::net::routing::interceptor::tests::ID_TO_INTERCEPTOR_FACTORIES
+                .lock()
+                .unwrap()
+                .insert(
+                    zid,
+                    Box::new(|| vec![Box::new(DropDeclareFinal) as InterceptorFactory]),
+                );
+
+            let mut session_config = config(WhatAmI::Peer, None);
+            session_config.set_id(Some(zid)).unwrap();
+            let session = ztimeout!(crate::open(session_config)).unwrap();
+
+            // `peer` opens the transport to `session`, and sends its link state on it.
+            let peer = ztimeout!(crate::open(peer_config(&session))).unwrap();
+            wait_for_connector(&session, &peer).await;
+
+            ztimeout!(peer.close()).unwrap();
+            ztimeout!(session.close()).unwrap();
+        }
+    }
 
     #[tokio::test]
     async fn empty_scouted_locators_do_not_leave_connection_pending() {

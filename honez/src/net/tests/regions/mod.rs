@@ -516,18 +516,7 @@ impl MockFace {
 
     /// Inject a `Get` with an explicit payload.
     pub(crate) fn query(&self, id: RequestId, wire_expr: impl Into<WireExpr<'static>>) {
-        self.face.send_request(&mut Request {
-            id,
-            wire_expr: wire_expr.into(),
-            ext_qos: ext::QoSType::DEFAULT,
-            ext_tstamp: None,
-            ext_nodeid: NodeIdType::DEFAULT,
-            ext_target: QueryTarget::DEFAULT,
-            ext_budget: None,
-            ext_timeout: None,
-            ext_ts_stack: None,
-            payload: RequestBody::Query(Query::default()),
-        });
+        self.face.send_request(&mut query_request(id, wire_expr));
     }
 
     /// Inject a `Delete` publication (tombstone) into the gateway.
@@ -933,6 +922,22 @@ impl Harness {
             // only holds a Weak to the transport, so we must maintain a strong Arc here.
             _data: Some(mock_inner),
         }
+    }
+}
+
+/// Builds the `Get` that [`MockFace::query`] injects.
+pub(crate) fn query_request(id: RequestId, wire_expr: impl Into<WireExpr<'static>>) -> Request {
+    Request {
+        id,
+        wire_expr: wire_expr.into(),
+        ext_qos: ext::QoSType::DEFAULT,
+        ext_tstamp: None,
+        ext_nodeid: NodeIdType::DEFAULT,
+        ext_target: QueryTarget::DEFAULT,
+        ext_budget: None,
+        ext_timeout: None,
+        ext_ts_stack: None,
+        payload: RequestBody::Query(Query::default()),
     }
 }
 

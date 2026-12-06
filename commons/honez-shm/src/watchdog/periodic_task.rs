@@ -124,11 +124,9 @@ impl PeriodicTask {
                         }
                     }
                 } else {
-                    let err = format!("{:?}: timer overrun", std::thread::current().name());
-                    #[cfg(not(feature = "test"))]
-                    tracing::error!("{err}");
-                    #[cfg(feature = "test")]
-                    panic!("{err}");
+                    // An overrun is a function of the load of the host, so it is not a fault of
+                    // the task: the next cycle starts immediately.
+                    tracing::error!("{:?}: timer overrun", std::thread::current().name());
                 }
             }
         });

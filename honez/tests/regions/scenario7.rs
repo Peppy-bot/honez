@@ -18,7 +18,6 @@
 
 use std::time::Duration;
 
-use futures::StreamExt;
 use predicates::Predicate;
 use honez::{
     query::{ConsolidationMode, QueryTarget},
@@ -28,7 +27,7 @@ use honez::{
 use honez_config::WhatAmI::{Peer, Router};
 use honez_core::{lazy_static, ztimeout};
 
-use crate::{loc, predicates_ext, skip_fmt, unbounded_sink, Node};
+use crate::{loc, predicates_ext, skip_fmt, unbounded_sink, wait_for_gateways, Node};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -116,9 +115,9 @@ async fn test_regions_scenario7_order1_putsub() {
         let s9330 = z9330.declare_subscriber("test").with(unbounded_sink()).await.unwrap();
     }
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -246,9 +245,9 @@ async fn test_regions_scenario7_order1_pubsub() {
     let p9320 = z9320.declare_publisher("test").await.unwrap();
     let p9330 = z9330.declare_publisher("test").await.unwrap();
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -364,9 +363,9 @@ async fn test_regions_scenario7_order1_getque() {
         let _q9330 = z9330.declare_queryable("test").callback(|q| Wait::wait(q.reply("test", "9330")).unwrap()).await.unwrap();
     }
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -480,9 +479,9 @@ async fn test_regions_scenario7_order1_queque() {
         let q9330 = z9330.declare_querier("test").target(QueryTarget::All).consolidation(ConsolidationMode::None).await.unwrap();
     }
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -710,9 +709,9 @@ async fn test_regions_scenario7_order2_putsub() {
         .multicast("224.7.2.1:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -840,9 +839,9 @@ async fn test_regions_scenario7_order2_pubsub() {
         .multicast("224.7.2.2:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -958,9 +957,9 @@ async fn test_regions_scenario7_order2_getque() {
         .multicast("224.7.2.3:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -1074,9 +1073,9 @@ async fn test_regions_scenario7_order2_queque() {
         .multicast("224.7.2.4:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1305,9 +1304,9 @@ async fn test_regions_scenario7_order3_putsub() {
         .multicast("224.7.3.1:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1436,9 +1435,9 @@ async fn test_regions_scenario7_order3_pubsub() {
         .multicast("224.7.3.2:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1555,9 +1554,9 @@ async fn test_regions_scenario7_order3_getque() {
         .multicast("224.7.3.3:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -1672,9 +1671,9 @@ async fn test_regions_scenario7_order3_queque() {
         .multicast("224.7.3.4:9300")
         .open());
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -1907,9 +1906,9 @@ async fn test_regions_scenario7_order4_putsub() {
         let s9330 = z9330.declare_subscriber("test").with(unbounded_sink()).await.unwrap();
     }
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2042,9 +2041,9 @@ async fn test_regions_scenario7_order4_pubsub() {
     let p9320 = z9320.declare_publisher("test").await.unwrap();
     let p9330 = z9330.declare_publisher("test").await.unwrap();
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2165,9 +2164,9 @@ async fn test_regions_scenario7_order4_getque() {
         let _q9330 = z9330.declare_queryable("test").callback(|q| Wait::wait(q.reply("test", "9330")).unwrap()).await.unwrap();
     }
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     skip_fmt! {ztimeout!(async {
         loop {
@@ -2287,9 +2286,9 @@ async fn test_regions_scenario7_order4_queque() {
         let q9330 = z9330.declare_querier("test").target(QueryTarget::All).consolidation(ConsolidationMode::None).await.unwrap();
     }
 
-    for z in [&z9100, &z9101, &z9200, &z9201, &z9300, &z9301] {
-        wait_for_n_peers(z, 3).await;
-    }
+    wait_for_gateways(&[&z9100, &z9101], &[&z9110, &z9120, &z9130]).await;
+    wait_for_gateways(&[&z9200, &z9201], &[&z9210, &z9220, &z9230]).await;
+    wait_for_gateways(&[&z9300, &z9301], &[&z9310, &z9320, &z9330]).await;
 
     ztimeout!(async {
         loop {
@@ -2448,30 +2447,4 @@ async fn test_regions_scenario7_order4_toksub() {
             }
         }
     });
-}
-
-#[tracing::instrument(level = "debug", ret)]
-async fn wait_for_n_peers(z: &honez::Session, n: usize) {
-    let listener = z
-        .info()
-        .transport_events_listener()
-        .history(true)
-        .await
-        .unwrap();
-    let mut stream = listener.stream();
-
-    let mut count = 0;
-    while let Some(event) = stream.next().await {
-        assert_eq!(event.kind(), SampleKind::Put);
-
-        if event.transport().whatami().is_peer() {
-            count += 1;
-        }
-
-        assert!(count <= n);
-
-        if count == n {
-            break;
-        }
-    }
 }

@@ -62,11 +62,32 @@ impl AutoConnect {
     ///
     /// The goal is to avoid both node to attempt connecting to each other, as it would result into
     /// a waste of resource.
+    ///
+    /// A node does not connect to itself: a neighbour sends the link state of the node back to
+    /// it, with its locators when the neighbour got them from a third node.
     pub(crate) fn should_autoconnect(&self, to: ZenohIdProto, what: WhatAmI) -> bool {
         let strategy = || match self.strategy.get(what).copied().unwrap_or_default() {
             AutoConnectStrategy::Always => true,
             AutoConnectStrategy::GreaterZid => self.zid > to,
         };
-        self.matcher.matches(what) && strategy()
+        to != self.zid && self.matcher.matches(what) && strategy()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn node_does_not_autoconnect_to_itself() {
+        let zid = ZenohIdProto::rand();
+        let autoconnect = AutoConnect {
+            zid,
+            matcher: WhatAmIMatcher::empty().peer(),
+            strategy: TargetDependentValue::Unique(AutoConnectStrategy::Always),
+        };
+
+        assert!(autoconnect.should_autoconnect(ZenohIdProto::rand(), WhatAmI::Peer));
+        assert!(!autoconnect.should_autoconnect(zid, WhatAmI::Peer));
     }
 }

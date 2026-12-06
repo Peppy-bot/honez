@@ -5570,6 +5570,7 @@ dependencies = [
 name = "honez-test"
 version = "1.10.2"
 dependencies = [
+ "advisory-lock",
  "tokio",
  "honez",
  "honez-config",

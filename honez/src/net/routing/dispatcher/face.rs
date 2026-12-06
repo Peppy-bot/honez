@@ -39,7 +39,7 @@ use super::{
     super::gateway::*, interests::PendingCurrentInterest, resource::*, tables::TablesLock,
 };
 use crate::net::{
-    primitives::{EPrimitives, McastMux, Mux, Primitives},
+    primitives::{send_declares_after, EPrimitives, McastMux, Mux, Primitives, QueuedDeclares},
     routing::{
         dispatcher::{
             interests::{finalize_pending_interests, RemoteInterest},
@@ -567,10 +567,7 @@ impl Primitives for Face {
         if msg.mode != InterestMode::Final {
             let mut declares = vec![];
             self.interest(msg, &mut |p, m| declares.push((p.clone(), m)));
-            drop(ctrl_lock);
-            for (p, m) in declares {
-                m.with_mut(|m| p.send_declare(m));
-            }
+            send_declares_after(ctrl_lock, declares);
         } else {
             self.interest_final(msg);
         }
@@ -594,10 +591,7 @@ impl Primitives for Face {
                     msg.ext_nodeid.node_id,
                     &mut |p, m| declares.push((p.clone(), m)),
                 );
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
             honez_protocol::network::DeclareBody::UndeclareSubscriber(m) => {
                 let mut declares = vec![];
@@ -607,10 +601,7 @@ impl Primitives for Face {
                     msg.ext_nodeid.node_id,
                     &mut |p, m| declares.push((p.clone(), m)),
                 );
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
             honez_protocol::network::DeclareBody::DeclareQueryable(m) => {
                 let mut declares = vec![];
@@ -621,10 +612,7 @@ impl Primitives for Face {
                     msg.ext_nodeid.node_id,
                     &mut |p, m| declares.push((p.clone(), m)),
                 );
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
             honez_protocol::network::DeclareBody::UndeclareQueryable(m) => {
                 let mut declares = vec![];
@@ -634,10 +622,7 @@ impl Primitives for Face {
                     msg.ext_nodeid.node_id,
                     &mut |p, m| declares.push((p.clone(), m)),
                 );
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
             honez_protocol::network::DeclareBody::DeclareToken(m) => {
                 let mut declares = vec![];
@@ -648,10 +633,7 @@ impl Primitives for Face {
                     msg.interest_id,
                     &mut |p, m| declares.push((p.clone(), m)),
                 );
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
             honez_protocol::network::DeclareBody::UndeclareToken(m) => {
                 let mut declares = vec![];
@@ -661,10 +643,7 @@ impl Primitives for Face {
                     msg.ext_nodeid.node_id,
                     &mut |p, m| declares.push((p.clone(), m)),
                 );
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
             honez_protocol::network::DeclareBody::DeclareFinal(_) => {
                 let Some(id) = msg.interest_id else {
@@ -679,10 +658,7 @@ impl Primitives for Face {
                 });
 
                 drop(wtables);
-                drop(ctrl_lock);
-                for (p, m) in declares {
-                    m.with_mut(|m| p.send_declare(m));
-                }
+                send_declares_after(ctrl_lock, declares);
             }
         }
     }
@@ -854,14 +830,13 @@ impl Primitives for Face {
         tables.data.faces.remove(&src_fid);
 
         drop(wtables);
+        let declares = QueuedDeclares::new(&ctrl_lock, declares);
         drop(ctrl_lock);
         // Finalize the pending queries once the face can no longer be selected as a query
         // destination: `route_query` only holds a read lock on the tables, so queries may be routed
         // to the face until it is removed from them above.
         finalize_pending_queries(&self.tables, &mut state);
-        for (p, m) in declares {
-            m.with_mut(|m| p.send_declare(m));
-        }
+        declares.send();
     }
 
     fn as_any(&self) -> &dyn Any {

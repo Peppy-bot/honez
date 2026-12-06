@@ -18,12 +18,18 @@ use std::{
         atomic::{AtomicBool, Ordering as AtomicOrdering},
         Arc, Weak,
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use async_trait::async_trait;
 use flume::{bounded, Receiver, RecvError, Sender};
-use tokio::{runtime::Handle, select, sync::Mutex, task, time};
+use tokio::{
+    runtime::Handle,
+    select,
+    sync::Mutex,
+    task,
+    time::{self, Instant},
+};
 use honez_core::zconfigurable;
 
 zconfigurable! {
@@ -58,6 +64,8 @@ impl TimedHandle {
 
 #[derive(Clone)]
 pub struct TimedEvent {
+    // The time of the event on the clock of tokio. Outside a test, it is the clock of the system.
+    // A test with a paused runtime controls it, so the time of each event is exact.
     when: Instant,
     period: Option<Duration>,
     future: TimedFuture,
@@ -76,9 +84,9 @@ impl std::fmt::Debug for TimedEvent {
 }
 
 impl TimedEvent {
-    pub fn once(when: Instant, event: impl Timed + Send + Sync + 'static) -> TimedEvent {
+    pub fn once(when: std::time::Instant, event: impl Timed + Send + Sync + 'static) -> TimedEvent {
         TimedEvent {
-            when,
+            when: Instant::from_std(when),
             period: None,
             future: Arc::new(event),
             fused: Arc::new(AtomicBool::new(true)),
@@ -147,10 +155,7 @@ async fn timer_task(
                 // Future for waiting an event timing
                 let wait = async {
                     let next = next.clone();
-                    let now = Instant::now();
-                    if next.when > now {
-                        time::sleep(next.when - now).await;
-                    }
+                    time::sleep_until(next.when).await;
                     Ok((false, next))
                 };
 
@@ -338,11 +343,14 @@ mod tests {
                 atomic::{AtomicUsize, Ordering},
                 Arc,
             },
-            time::{Duration, Instant},
+            time::Duration,
         };
 
         use async_trait::async_trait;
-        use tokio::{runtime::Runtime, time};
+        use tokio::{
+            runtime::Builder,
+            time::{self, Instant},
+        };
 
         use super::{Timed, TimedEvent, Timer};
 
@@ -376,7 +384,7 @@ mod tests {
             /* [1] */
             println!("Timer [1]: Once event and run");
             // Fire a once timed event
-            let now = Instant::now();
+            let now = Instant::now().into_std();
             let event = TimedEvent::once(now + (2 * interval), myev.clone());
 
             // Add the event to the timer
@@ -392,7 +400,7 @@ mod tests {
             /* [2] */
             println!("Timer [2]: Once event and defuse");
             // Fire a once timed event and defuse it before it is executed
-            let now = Instant::now();
+            let now = Instant::now().into_std();
             let event = TimedEvent::once(now + (2 * interval), myev.clone());
             let handle = event.get_handle();
 
@@ -469,15 +477,22 @@ mod tests {
             // Restart the timer
             timer.start_async(false).await;
 
-            // Wait for the events to occur
-            time::sleep(to_elapse).await;
+            // The event that was due while the timer was stopped runs at the restart, and then
+            // every two intervals: the count comes between the third and the fourth event.
+            time::sleep(to_elapse - interval).await;
 
             // Load and reset the counter value
             let value = counter.swap(0, Ordering::SeqCst);
             assert_eq!(value, amount);
         }
 
-        let rt = Runtime::new().unwrap();
+        // The clock of the runtime is paused: it advances to the next timer when each task
+        // waits, so the events and the counts come at exact times, at each speed of the host.
+        let rt = Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
         rt.block_on(run());
     }
 }

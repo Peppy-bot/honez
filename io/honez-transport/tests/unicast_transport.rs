@@ -250,11 +250,15 @@ const SLEEP: Duration = Duration::from_secs(1);
 const SLEEP_COUNT: Duration = Duration::from_millis(10);
 
 const MSG_COUNT: usize = 1_000;
-const MSG_SIZE_ALL: [usize; 3] = [1_024, 131_072, 100 * 1024 * 1024];
-// One datagram per send without UDP segmentation offload: 100 MiB messages exceed the CI time budget.
+// The sizes are a message of one frame, a message of some fragments, and a large message:
+// more than 250 fragments, above each default window of the links (the QUIC send window of
+// 10 MB is the largest). A test sends 10 large messages on each reliable channel, so its
+// volume is small against the time limits of the test on a slow link.
+const MSG_SIZE_ALL: [usize; 3] = [1_024, 131_072, 16 * 1024 * 1024];
+// One datagram per send without UDP segmentation offload: the large messages take too much time.
 #[cfg(any(feature = "transport_udp", feature = "transport_quic"))]
 const MSG_SIZE_NO_SEGMENTATION_OFFLOAD: [usize; 2] = [1_024, 131_072];
-// Windows of tens of KiB turn a 100 MiB message into thousands of waits for credit.
+// Windows of tens of KiB turn a large message into hundreds of waits for credit.
 #[cfg(any(feature = "transport_udp", feature = "transport_quic"))]
 const MSG_SIZE_SMALL_WINDOWS: [usize; 2] = [1_024, 131_072];
 #[cfg(any(
@@ -459,7 +463,7 @@ async fn close_transport(
 
     ztimeout!(async {
         while !router_manager.get_transports_unicast().await.is_empty() {
-            tokio::time::sleep(SLEEP).await;
+            tokio::time::sleep(SLEEP_COUNT).await;
         }
     });
 
@@ -471,7 +475,7 @@ async fn close_transport(
 
     ztimeout!(async {
         while !router_manager.get_listeners().await.is_empty() {
-            tokio::time::sleep(SLEEP).await;
+            tokio::time::sleep(SLEEP_COUNT).await;
         }
     });
 

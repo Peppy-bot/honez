@@ -18,7 +18,7 @@ use std::time::Duration;
 use honez_config::WhatAmI;
 use honez_core::ztimeout;
 use honez_link::EndPoint;
-use honez_test::get_locators_from_session;
+use honez_test::{get_free_tcp_port, get_locators_from_session};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_adminspace_wonly() {
@@ -78,7 +78,9 @@ async fn test_adminspace_read() {
                 .to_str()
                 .unwrap()]))
             .unwrap();
-        c.insert_json5("plugins/rest/http_port", "\"8080\"")
+        // Another program of the host can listen on a fixed port, so the REST server takes a
+        // held port.
+        c.insert_json5("plugins/rest/http_port", &get_free_tcp_port().to_string())
             .unwrap();
         c.insert_json5("plugins/rest/__required__", "true").unwrap();
         let s = ztimeout!(honez::open(c)).unwrap();

@@ -15,7 +15,7 @@
 
 use std::{
     any::Any,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     str::{self, FromStr},
 };
 
@@ -127,6 +127,8 @@ use crate::{config::WhatAmI, init_log_from_env_or, open, Config};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const SLEEP: Duration = Duration::from_secs(1);
+/// The period of the checks of a wait for a state of the net.
+const POLL: Duration = Duration::from_millis(10);
 
 async fn get_basic_router_config(
     listen_ports: &[u16],
@@ -221,6 +223,35 @@ async fn create_routers_net(
     create_net(net, source, dest, port_offset).await
 }
 
+/// The routers that `id` has a link with in `net`, in one of the two directions.
+#[allow(clippy::type_complexity)]
+fn neighbors_of(id: u16, net: &[(u16, Vec<(u16, Option<u16>)>)]) -> HashSet<ZenohIdProto> {
+    let mut neighbors = HashSet::new();
+    for (src, links) in net {
+        for (dst, _) in links {
+            if *src == id {
+                neighbors.insert(*dst);
+            }
+            if *dst == id {
+                neighbors.insert(*src);
+            }
+        }
+    }
+    neighbors
+        .into_iter()
+        .map(|neighbor| ZenohIdProto::from_str(&neighbor.to_string()).unwrap())
+        .collect()
+}
+
+fn linked_routers(router: &Session) -> HashSet<ZenohIdProto> {
+    router
+        .static_runtime()
+        .unwrap()
+        .get_links_info()
+        .into_keys()
+        .collect()
+}
+
 #[allow(clippy::type_complexity)]
 async fn create_net(
     net: Vec<(u16, Vec<(u16, Option<u16>)>)>,
@@ -291,6 +322,17 @@ async fn create_net(
 
         let router = ztimeout!(open(config)).unwrap();
         routers.push(router);
+    }
+
+    // A router connects to a router that does not listen yet again only after its retry period,
+    // which can end after the other routers listen: wait until each link of the net is up.
+    for (router, (id, _)) in routers.iter().zip(&net) {
+        let neighbors = neighbors_of(*id, &net);
+        ztimeout!(async {
+            while linked_routers(router) != neighbors {
+                tokio::time::sleep(POLL).await;
+            }
+        });
     }
 
     let mut config_client_a = get_basic_client_config(
@@ -688,7 +730,7 @@ async fn test_link_weights_info_diamond_inner(port_offset: u16) {
     )
     .await;
 
-    let info = net.routers[0].static_runtime().unwrap().get_links_info();
+    let links_info = || net.routers[0].static_runtime().unwrap().get_links_info();
 
     let expected = HashMap::from([
         (
@@ -717,7 +759,14 @@ async fn test_link_weights_info_diamond_inner(port_offset: u16) {
         ),
     ]);
 
-    assert_eq!(info, expected);
+    // The weight of router 4 for its link to router 1 comes with the link state of router 4.
+    let _ = tokio::time::timeout(TIMEOUT, async {
+        while links_info() != expected {
+            tokio::time::sleep(POLL).await;
+        }
+    })
+    .await;
+    assert_eq!(links_info(), expected);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

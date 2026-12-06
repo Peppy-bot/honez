@@ -205,7 +205,7 @@ impl WaitTime {
                 *instant += self.wait_time;
                 *max_wait_time -= self.wait_time;
             }
-            // just select next iteration without checking the upper limit
+            // no upper limit: `LazyDeadline::advance` restarts the deadline of each fragment
             None => {}
         }
     }
@@ -235,6 +235,13 @@ impl LazyDeadline {
     }
 
     fn advance(&mut self) {
+        // A wait time with no limit on its sum gives each fragment the whole wait time again,
+        // from the start of its own wait: it limits the wait for one batch, not the time to
+        // push the whole message. A link that still sends batches keeps its transport.
+        if self.wait_time.max_wait_time.is_none() {
+            self.deadline = None;
+            return;
+        }
         match self.deadline().to_owned() {
             DeadlineSetting::Immediate => {}
             DeadlineSetting::Finite(mut instant) => {
@@ -1542,5 +1549,66 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    fn finite_deadline(deadline: &mut Deadline) -> Instant {
+        match deadline.lazy_deadline.deadline() {
+            DeadlineSetting::Finite(instant) => *instant,
+            DeadlineSetting::Immediate => panic!("a wait time above zero gives a finite deadline"),
+        }
+    }
+
+    // `wait_before_close` limits the wait of a blocking message for one batch. Each fragment
+    // gets the whole wait time again from the start of its own wait, so a link that needs more
+    // than `wait_before_close` to send a large message keeps its transport while its batches
+    // still go out.
+    #[test]
+    fn tx_pipeline_blocking_deadline_restarts_for_each_fragment() {
+        // The fragments of a 100 MiB message.
+        const FRAGMENTS: usize = 100 * 1024 * 1024 / BatchSize::MAX as usize;
+
+        let wait_before_close = CONFIG_STREAMED.wait_before_close;
+        let mut deadline = Deadline::new(wait_before_close, None);
+
+        for _ in 0..FRAGMENTS {
+            // The fragment waits for a batch.
+            finite_deadline(&mut deadline);
+            deadline.on_next_fragment();
+            assert!(
+                deadline.lazy_deadline.deadline.is_none(),
+                "the next fragment has no deadline before its own wait starts"
+            );
+        }
+
+        let wait_start = Instant::now();
+        assert!(finite_deadline(&mut deadline) >= wait_start + wait_before_close);
+        assert_eq!(
+            deadline.lazy_deadline.wait_time.wait_time(),
+            wait_before_close
+        );
+    }
+
+    // The wait time of a droppable message doubles with each fragment, and its sum over the
+    // fragments stops at `max_wait_before_drop_fragments`.
+    #[test]
+    fn tx_pipeline_droppable_deadline_stops_at_the_limit_of_the_fragments() {
+        let wait_before_drop = CONFIG_STREAMED.wait_before_drop;
+        let max_wait_before_drop_fragments = CONFIG_STREAMED.max_wait_before_drop_fragments;
+        let mut deadline = Deadline::new(wait_before_drop, Some(max_wait_before_drop_fragments));
+
+        let first_deadline = finite_deadline(&mut deadline);
+        deadline.on_next_fragment();
+        assert_eq!(
+            finite_deadline(&mut deadline),
+            first_deadline + wait_before_drop * 2
+        );
+
+        for _ in 0..u64::BITS {
+            deadline.on_next_fragment();
+        }
+        assert_eq!(
+            finite_deadline(&mut deadline),
+            first_deadline + max_wait_before_drop_fragments
+        );
     }
 }

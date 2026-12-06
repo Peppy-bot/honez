@@ -33,11 +33,16 @@ use honez_sync::get_mut_unchecked;
 use honez_util::Timed;
 
 use super::{face::FaceState, tables::TablesLock};
-use crate::net::routing::{
-    dispatcher::{face::Face, tables::Tables},
-    gateway::{register_expr_interest, NodeId, Resource},
-    hat::{DispatcherContext, Remote, RouteCurrentDeclareResult, RouteInterestResult, SendDeclare},
-    RoutingContext,
+use crate::net::{
+    primitives::send_declares_after,
+    routing::{
+        dispatcher::{face::Face, tables::Tables},
+        gateway::{register_expr_interest, NodeId, Resource},
+        hat::{
+            DispatcherContext, Remote, RouteCurrentDeclareResult, RouteInterestResult, SendDeclare,
+        },
+        RoutingContext,
+    },
 };
 
 #[derive(Debug, Clone)]
@@ -155,30 +160,31 @@ impl CurrentInterestCleanup {
     }
 
     async fn execute(&mut self, print_warning: bool) {
-        if let Some(mut face) = self.face.upgrade() {
-            let ctrl_lock = zlock!(self.tables.ctrl_lock);
-            if let Some(interest) = get_mut_unchecked(&mut face)
-                .pending_current_interests
-                .remove(&self.id)
-            {
-                drop(ctrl_lock);
-                if print_warning {
-                    tracing::warn!(
-                        "{}:{} Didn't receive DeclareFinal for interest {:?}:{}: Timeout({:#?})!",
-                        face,
-                        self.id,
-                        interest.interest.src.downcast_ref_to_face(),
-                        interest.interest.src_interest_id,
-                        self.interests_timeout,
-                    );
-                }
-                finalize_pending_interest(interest, &mut |p, m| {
-                    m.with_mut(|m| {
-                        p.send_declare(m);
-                    })
-                });
-            }
+        let Some(mut face) = self.face.upgrade() else {
+            return;
+        };
+        let ctrl_lock = zlock!(self.tables.ctrl_lock);
+        let Some(interest) = get_mut_unchecked(&mut face)
+            .pending_current_interests
+            .remove(&self.id)
+        else {
+            return;
+        };
+        if print_warning {
+            tracing::warn!(
+                "{}:{} Didn't receive DeclareFinal for interest {:?}:{}: Timeout({:#?})!",
+                face,
+                self.id,
+                interest.interest.src.downcast_ref_to_face(),
+                interest.interest.src_interest_id,
+                self.interests_timeout,
+            );
         }
+        // The DeclareFinal goes through the declaration queue of the source face, after the
+        // declarations that the routing queued for the same interest under `ctrl_lock`.
+        let mut declares = vec![];
+        finalize_pending_interest(interest, &mut |p, m| declares.push((p.clone(), m)));
+        send_declares_after(ctrl_lock, declares);
     }
 }
 
@@ -414,5 +420,118 @@ impl Face {
                 );
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "test"))]
+mod tests {
+    use std::sync::Mutex;
+
+    use honez_config::Config;
+    use honez_protocol::{
+        core::{Bound, WhatAmI, ZenohIdProto},
+        network::{NetworkBody, NetworkMessage},
+    };
+
+    use super::*;
+    use crate::net::{
+        primitives::{
+            test_helpers::{mux_with, token_declaration},
+            DummyPrimitives, EPrimitives, QueuedDeclares,
+        },
+        routing::{
+            dispatcher::face::FaceStateBuilder,
+            gateway::{Gateway, GatewayBuilder},
+        },
+    };
+
+    const INTEREST_ID: InterestId = 7;
+
+    fn client_gateway() -> Gateway {
+        let mut config = Config::default().expanded();
+        config.set_mode(Some(WhatAmI::Client)).unwrap();
+        GatewayBuilder::new(&config)
+            .subregions(vec![Region::Local])
+            .build()
+            .unwrap()
+    }
+
+    fn new_face(
+        tables: &TablesLock,
+        id: usize,
+        primitives: Arc<dyn EPrimitives + Send + Sync>,
+    ) -> Arc<FaceState> {
+        let hats = zread!(tables.tables).hats.map_ref(|hat| hat.new_face());
+        let face = FaceStateBuilder::new(
+            id,
+            ZenohIdProto::rand(),
+            Region::Local,
+            Bound::default(),
+            primitives,
+            hats,
+        );
+        Arc::new(face.local(true).build())
+    }
+
+    /// The token id of a token declaration, and `None` for a DeclareFinal.
+    fn sent_declaration(msg: NetworkMessage) -> Option<u32> {
+        let NetworkBody::Declare(declare) = msg.body else {
+            panic!("the test sends declarations only, not {:?}", msg.body);
+        };
+        match declare.body {
+            DeclareBody::DeclareToken(token) => Some(token.id),
+            DeclareBody::DeclareFinal(_) => None,
+            body => panic!("the test sends tokens and DeclareFinal only, not {body:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_declare_final_of_a_cleanup_goes_out_after_the_queued_answers_of_the_interest() {
+        let gateway = client_gateway();
+        let tables = &gateway.tables;
+        let sent = Arc::new(Mutex::new(vec![]));
+        let (src_mux, _transport) = mux_with({
+            let sent = sent.clone();
+            move |_, msg| sent.lock().unwrap().push(sent_declaration(msg))
+        });
+        let src_face = new_face(tables, 1, src_mux.clone());
+        let mut dst_face = new_face(tables, 2, Arc::new(DummyPrimitives));
+        let src = zread!(tables.tables).hats[Region::Local]
+            .new_remote(&src_face, NodeId::default())
+            .unwrap();
+        get_mut_unchecked(&mut dst_face)
+            .pending_current_interests
+            .insert(
+                INTEREST_ID,
+                PendingCurrentInterest {
+                    interest: Arc::new(CurrentInterest {
+                        src,
+                        src_region: Region::Local,
+                        src_interest_id: 3,
+                        mode: InterestMode::Current,
+                    }),
+                    cancellation_token: CancellationToken::new(),
+                    rejection_token: CancellationToken::new(),
+                },
+            );
+        let mut cleanup = CurrentInterestCleanup {
+            tables: tables.clone(),
+            face: Arc::downgrade(&dst_face),
+            id: INTEREST_ID,
+            interests_timeout: Duration::ZERO,
+        };
+
+        // A thread answers the interest: it queues a declaration for the source face under
+        // `ctrl_lock`, and sends it after the release.
+        let answer: Arc<dyn EPrimitives + Send + Sync> = src_mux.clone();
+        let answer = QueuedDeclares::new(
+            &zlock!(tables.ctrl_lock),
+            vec![(answer, token_declaration(1))],
+        );
+        // The interest is rejected before that send.
+        cleanup.execute(false).await;
+        answer.send();
+
+        assert_eq!(*sent.lock().unwrap(), vec![Some(1), None]);
     }
 }
