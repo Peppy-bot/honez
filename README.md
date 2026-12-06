@@ -136,3 +136,5 @@ See more details and a directory of available plugins in the [honezd](honezd) re
 
 In case of trouble, please first check [this page](https://zenoh.io/docs/getting-started/troubleshooting/) to see if the issue and its cause are already known.
 Otherwise, you can ask a question on the [Zenoh Discord server](https://discord.gg/vSDSpqnbkm), or [create an issue](https://github.com/eclipse-zenoh/zenoh/issues).
+
+<!-- A comment of the demonstration of FRAMEWORK-367: a change of metadata alone. -->
