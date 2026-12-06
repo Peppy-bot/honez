@@ -23,10 +23,12 @@
 # `rename` and `lockfile` run on each pull request, as they read those files
 # too. Each push to main and each run by hand run every job.
 #
-# The job `all` passes when no other job failed or was cancelled: a job that
-# `scope` skips passes. The ruleset "Pull requests into main pass the tests"
-# of the repository requires the check `all` for a merge into main: a new name
-# of the job needs the same name in the ruleset.
+# The job `all` passes when each other job succeeded, or was skipped after
+# `scope` decided that the change reaches no code. When `scope` decided that
+# it does, a skipped job fails `all` as a failed job does, so a wrong
+# condition cannot skip the tests silently. The ruleset "Pull requests into
+# main pass the tests" of the repository requires the check `all` for a
+# merge into main: a new name of the job needs the same name in the ruleset.
 name: tests
 
 on:
@@ -228,7 +230,11 @@ jobs:
     needs: [scope, test, leaks, rename, lockfile]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require that no job failed or was cancelled
+      - name: Require that each job succeeded or that scope skipped it
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.result == "success" or .result == "skipped")' <<< "$NEEDS"
+          CODE: ${{ needs.scope.outputs.code }}
+        run: >-
+          jq -e --arg code "$CODE"
+          'all(.result == "success" or (.result == "skipped" and $code == "false"))'
+          <<< "$NEEDS"
