@@ -4,7 +4,7 @@ Rules that span all Peppy repositories (pull request sets, pull request titles, 
 
 ## Code comments and workarounds
 
-- Avoid comments in code by default. Write a comment only for very specific, non-obvious scenarios that genuinely need documentation (such as invariants, ordering, concurrency, or security constraints).
+- Avoid comments in code by default. Write a comment only for very specific, non-obvious scenarios that genuinely need documentation (such as invariants, ordering, concurrency, or security constraints), or when a convention of this repository requires one: the EPL-2.0 OR Apache-2.0 licence header of each source file, the rustdoc (`//!` and `///`) of public items and their doctests (which the `tests` workflow runs with `cargo test --doc`), and the `// SAFETY:` comment of an `unsafe` block. Keep existing comments in upstream code you edit so merges from `upstream` (`PEPPY.md`) stay clean.
 - Never implement a hacky or patchy workaround instead of a proper solution, because workarounds lead to bugs and poor performance over time.
 - Never leave a comment as a note explaining or justifying a workaround for the next developer or agent instead of fixing the root cause of an issue.
 
