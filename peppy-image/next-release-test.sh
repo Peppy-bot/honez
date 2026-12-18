@@ -40,7 +40,10 @@ tag() {
 
 expect() {
   local name=$1 work=$2 want=$3 got
-  if got=$(cd "$work" && "$script" 2>&1); then :; else got="exit $?: $got"; fi
+  if [[ $# == 3 && $want == release=* ]]; then
+    want+=$'\n'"revision=$(git -C "$work" rev-parse HEAD)"$'\nimage=ghcr.io/peppy-bot/honez'
+  fi
+  if got=$(cd "$work" && "$script" "${4:-next}" 2>&1); then :; else got="exit $?: $got"; fi
   if [[ $got == "$want" ]]; then
     echo "ok: $name"
   else
@@ -99,6 +102,19 @@ expect "HEAD that is an older release gets a new one" "$work" \
 work=$(fresh 1.10)
 expect "a version of the workspace with two numbers stops the script" "$work" \
   "exit 1: ::error::The version of the workspace, 1.10, is not <major>.<minor>.<patch>"
+
+work=$(fresh 1.10.2)
+for number in 1 2 3 4 5; do
+  release="1.10.2-$number"
+  tag "$work" "$release" HEAD~1 a
+  image=honez
+  if (( number <= 3 )); then image=zenoh; fi
+  expect "rebuild $release from its commit" "$work" \
+    "release=$release"$'\n'"revision=$(git -C "$work" rev-parse HEAD~1)"$'\n'"image=ghcr.io/peppy-bot/$image" "$release"
+done
+expect "a branch cannot select a build" "$work" "exit 1: ::error::Unknown release main" main
+work=$(fresh 1.10.2)
+expect "a missing tag stops the rebuild" "$work" "exit 1: ::error::Missing annotated release tag 1.10.2-5" 1.10.2-5
 
 if (( failures > 0 )); then
   echo "$failures case(s) failed" >&2

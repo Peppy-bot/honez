@@ -35,24 +35,30 @@ A release is a tag `<version>-<n>` on a commit of `main`, for example `1.10.2-4`
 
 The crates of a release keep the version `<version>`. Two releases of the same version differ by their tags.
 
-The releases `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>`, their binary is `zenohd`, and their image is `docker.io/peppybot/zenoh`.
+The releases `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>`, their binary is `zenohd`, and their image is `ghcr.io/peppy-bot/zenoh`.
 
 A release does not move: the tag ruleset "Release tags do not move" of the repository blocks the update and the deletion of a tag `<version>-<n>`. Only the workflow makes a release tag; do not push one by hand.
 
 ## Make a release
 
-Run the workflow `peppybot/honez` by hand on `main`: in the Actions tab, or with `gh workflow run peppybot-honez.yml --ref main -R Peppy-bot/honez`. The run:
+Run the workflow `Publish Honez` by hand on `main`: in the Actions tab, or with `gh workflow run peppybot-honez.yml --ref main -R Peppy-bot/honez`. The run:
 
 1. takes the next `<n>` (`peppy-image/next-release.sh`), and stops when the commit already is the newest release;
-2. builds the image `docker.io/peppybot/honez` (`peppy-image/Dockerfile`: honezd and its REST plugin) for linux/amd64 and linux/arm64, and runs `peppy-image/smoke.sh` on each;
+2. builds the image `ghcr.io/peppy-bot/honez` (`peppy-image/Dockerfile`: honezd and its REST plugin) for linux/amd64 and linux/arm64, and runs `peppy-image/smoke.sh` on each;
 3. pushes the image with the tag `<version>-<n>`, then the git tag, and publishes the GitHub release.
 
 The job summary and the release notes give the pin of the image. To finish a run that failed, re-run its failed jobs: they keep the number of the release.
 
+### Image publication
+
+Only the `ghcr` environment supplies the publishing account (`GHCR_PUBLISHER` variable) and its classic token (`GHCR_TOKEN` secret with `write:packages`). Restrict the environment to the `main` branch. Give that account write access to the public packages `honez` and `zenoh`. Keep package permissions independent of repository access and grant no workflow repository write access to those packages.
+
+The dispatch input `version` defaults to `next`. Selecting a release tag builds both platforms at that tag and publishes just its image. Check the source revision and digest in the job summary before updating pins.
+
 ## Use a release
 
 - Cargo: name the tag for each honez crate, for example `honez = { git = "https://github.com/Peppy-bot/honez", tag = "1.10.2-4" }`, and write `use honez::...` in the code. The lockfile holds the commit of the tag.
-- Image: pin the tag and the digest, `docker.io/peppybot/honez:1.10.2-4@sha256:<digest>`.
+- Image: pin the tag and the digest, `ghcr.io/peppy-bot/honez:1.10.2-4@sha256:<digest>`.
 
 ## Take upstream changes
 
