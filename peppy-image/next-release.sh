@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Selects the commit and package of a release, as lines for
-# $GITHUB_OUTPUT:
+# $GITHUB_OUTPUT. A tagged rebuild prints the tag (release), its commit
+# (revision) and package (image). Releases 1.10.2-1 through 1.10.2-3 use
+# the zenoh package. The default selection, next, prints
 #   release=<version>-<n>   the tag of the next release
+#   revision=<commit>       HEAD
+#   image=ghcr.io/peppy-bot/honez
 #   previous=<tag>          the tag that its release notes start from
 # <version> is the version of the workspace in Cargo.toml, the upstream release
 # that the fork is on. <n> is 1 more than the newest release of that version on

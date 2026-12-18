@@ -172,19 +172,32 @@ jobs:
         working-directory: digests
         env:
           RELEASE: ${{ needs.version.outputs.release }}
+          VERSION: ${{ inputs.version }}
         run: |
+          if [[ "$VERSION" != next ]]; then
+            target="$IMAGE:$RELEASE"
+            if result=$(docker buildx imagetools inspect "$target" 2>&1); then
+              echo "::error::$target already exists"
+              exit 1
+            fi
+            if [[ "$result" != "ERROR: $target: not found" ]]; then
+              echo "$result" >&2
+              exit 1
+            fi
+          fi
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
           docker buildx imagetools create --tag "$IMAGE:$RELEASE" "${sources[@]}"
       - id: pin
         name: Report the pin
         env:
+          REVISION: ${{ needs.version.outputs.revision }}
           RELEASE: ${{ needs.version.outputs.release }}
         run: |
           digest=$(docker buildx imagetools inspect "$IMAGE:$RELEASE" --format '{{json .Manifest}}' | jq -r .digest)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Source: \`${{ needs.version.outputs.revision }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source: \`$REVISION\`" >> "$GITHUB_STEP_SUMMARY"
           echo "Pin: \`$IMAGE:$RELEASE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   release:

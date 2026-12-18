@@ -9,7 +9,8 @@
 #
 # The App approves a pull request when no finding of its review is open. Its
 # approval does not count for a file with an owner, so a person approves each
-# change of these files and of the inputs to image publication.
+# change of these files and of the release selector, smoke test,
+# Dockerfile and build context filter.
 #
 # The pattern .claude takes a symbolic link of that name, which .claude/ does
 # not.

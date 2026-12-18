@@ -53,7 +53,7 @@ The job summary and the release notes give the pin of the image. To finish a run
 
 Only the `ghcr` environment supplies the publishing account (`GHCR_PUBLISHER` variable) and its classic token (`GHCR_TOKEN` secret with `write:packages`). Restrict the environment to the `main` branch. Give that account write access to the public packages `honez` and `zenoh`. Keep package permissions independent of repository access and grant no workflow repository write access to those packages.
 
-The dispatch input `version` defaults to `next`. Selecting a release tag builds both platforms at that tag and publishes just its image. Check the source revision and digest in the job summary before updating pins.
+The dispatch input `version` defaults to `next`. Selecting a release tag builds both platforms at that tag and publishes just its image. The rebuild stops when the tag already exists. Check the source revision and digest in the job summary before updating pins.
 
 ## Use a release
 
