@@ -1,4 +1,4 @@
-# The releases of the fork Peppy-bot/honez and its image docker.io/peppybot/honez
+# The releases of the fork Peppy-bot/honez and its image ghcr.io/peppy-bot/honez
 # (peppy-image/Dockerfile). PEPPY.md tells what a release is and who uses it.
 #
 # A run by hand on `main` makes the next release `<version>-<n>` of its commit
@@ -7,16 +7,29 @@
 # peppy-image/smoke.sh on each. Then it pushes the image with the tag of the
 # release, pushes the annotated git tag, and publishes the GitHub release. The
 # job summary and the release notes give the pin of the image,
-# `docker.io/peppybot/honez:<version>-<n>@sha256:<digest>`. To finish a run
+# `ghcr.io/peppy-bot/honez:<version>-<n>@sha256:<digest>`. To finish a run
 # that failed, re-run its failed jobs: they keep the number of the release.
 #
 # A pull request tests peppy-image/next-release.sh, builds the linux/amd64
 # image and runs peppy-image/smoke.sh on it, with no push.
-name: peppybot/honez
+name: Publish Honez
 
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Make a new release or rebuild only the image from a protected release tag
+        type: choice
+        required: true
+        default: next
+        options:
+          - next
+          - 1.10.2-1
+          - 1.10.2-2
+          - 1.10.2-3
+          - 1.10.2-4
+          - 1.10.2-5
 
 permissions:
   contents: read
@@ -26,9 +39,6 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'peppybot-honez-release' || format('peppybot-honez-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  IMAGE: docker.io/peppybot/honez
 
 jobs:
   smoke:
@@ -47,9 +57,9 @@ jobs:
           context: .
           file: peppy-image/Dockerfile
           platforms: linux/amd64
-          tags: peppybot-honez:smoke
+          tags: honez:smoke
           load: true
-      - run: peppy-image/smoke.sh peppybot-honez:smoke
+      - run: peppy-image/smoke.sh honez:smoke
 
   version:
     if: github.event_name == 'workflow_dispatch'
@@ -57,6 +67,8 @@ jobs:
     outputs:
       release: ${{ steps.next.outputs.release }}
       previous: ${{ steps.next.outputs.previous }}
+      image: ${{ steps.next.outputs.image }}
+      revision: ${{ steps.next.outputs.revision }}
     steps:
       - name: Refuse a branch other than main
         if: github.ref != 'refs/heads/main'
@@ -69,10 +81,15 @@ jobs:
         with:
           persist-credentials: false
       - id: next
-        run: peppy-image/next-release.sh >> "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ inputs.version }}
+        run: peppy-image/next-release.sh "$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
+    environment: ghcr
+    env:
+      IMAGE: ${{ needs.version.outputs.image }}
     strategy:
       matrix:
         include:
@@ -85,6 +102,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.version.outputs.revision }}
       # `git describe` names an annotated tag on the commit: the tag of the
       # release, in this checkout alone, makes honezd say `v<version>-<n>`.
       - name: Tag the checkout with the release
@@ -100,15 +118,16 @@ jobs:
           context: .
           file: peppy-image/Dockerfile
           platforms: ${{ matrix.platform }}
-          tags: peppybot-honez:smoke
+          tags: honez:smoke
           load: true
-      - run: peppy-image/smoke.sh peppybot-honez:smoke "$RELEASE"
+      - run: peppy-image/smoke.sh honez:smoke "$RELEASE"
         env:
           RELEASE: ${{ needs.version.outputs.release }}
       - uses: docker/login-action@v4.8.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ vars.GHCR_PUBLISHER }}
+          password: ${{ secrets.GHCR_TOKEN }}
       # The same build as the smoke test, from the cache of the builder.
       - id: push
         uses: docker/build-push-action@v7.4.0
@@ -132,8 +151,9 @@ jobs:
   manifest:
     needs: [version, build]
     runs-on: ubuntu-24.04
-    # The digest alone: GitHub drops a job output that holds the value of a
-    # secret, and the name of the image holds the Docker Hub user.
+    environment: ghcr
+    env:
+      IMAGE: ${{ needs.version.outputs.image }}
     outputs:
       digest: ${{ steps.pin.outputs.digest }}
     steps:
@@ -145,27 +165,46 @@ jobs:
       - uses: docker/setup-buildx-action@v4.4.1
       - uses: docker/login-action@v4.8.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ vars.GHCR_PUBLISHER }}
+          password: ${{ secrets.GHCR_TOKEN }}
       - name: Tag the multi-platform image with the release
         working-directory: digests
         env:
           RELEASE: ${{ needs.version.outputs.release }}
+          VERSION: ${{ inputs.version }}
         run: |
+          if [[ "$VERSION" != next ]]; then
+            target="$IMAGE:$RELEASE"
+            if result=$(docker buildx imagetools inspect "$target" 2>&1); then
+              echo "::error::$target already exists"
+              exit 1
+            fi
+            if [[ "$result" != "ERROR: $target: not found" ]]; then
+              echo "$result" >&2
+              exit 1
+            fi
+          fi
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
           docker buildx imagetools create --tag "$IMAGE:$RELEASE" "${sources[@]}"
       - id: pin
         name: Report the pin
         env:
+          REVISION: ${{ needs.version.outputs.revision }}
           RELEASE: ${{ needs.version.outputs.release }}
         run: |
           digest=$(docker buildx imagetools inspect "$IMAGE:$RELEASE" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Source: \`$REVISION\`" >> "$GITHUB_STEP_SUMMARY"
           echo "Pin: \`$IMAGE:$RELEASE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
   release:
+    if: inputs.version == 'next'
     needs: [version, manifest]
+    env:
+      IMAGE: ${{ needs.version.outputs.image }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

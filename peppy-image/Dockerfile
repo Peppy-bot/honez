@@ -1,4 +1,4 @@
-# The image docker.io/peppybot/honez: honezd and its REST plugin, built from
+# The image ghcr.io/peppy-bot/honez: honezd and its REST plugin, built from
 # this checkout on Alpine, with the layout of the upstream image eclipse/zenoh
 # (`/honezd`, and the plugin next to it, where honezd searches by default).
 #
