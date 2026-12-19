@@ -16,7 +16,7 @@ The script `honez-rename/rename_to_honez.py` makes this rename on a tree of upst
 
 ## Tests
 
-Each pull request and each commit of `main` runs the workflow `tests` (`.github/workflows/tests.yml`):
+Each pull request and each commit of `main` runs the workflow `Tests` (`.github/workflows/tests.yml`):
 
 - the tests of zenoh that the upstream workflow CI runs, on Linux, macOS and Windows;
 - the memory leak check `ci/valgrind-check`;
@@ -25,6 +25,19 @@ Each pull request and each commit of `main` runs the workflow `tests` (`.github/
 Its first job, `scope`, runs `.github/scripts/scope.py`, which decides whether the change reaches the code that the tests build. A pull request that changes metadata alone (the code owners, the other workflows, the templates, the review, agent and editor settings, and outside every crate the documentation, the licence and `.gitignore`) skips the tests of zenoh and the memory leak check. The jobs `rename` and `lockfile` run on each pull request.
 
 Its job `all` passes when each other job succeeded, or was skipped after `scope` decided that the change reaches no code. The ruleset "Pull requests into main pass the tests" of the repository requires the check `all` for a merge into `main`.
+
+## Change honez and Peppy together
+
+A change of honez that needs a change of its callers in Peppy lands as a pull request set: give the branch of honez and the branch of peppy the same name, and the branch of each hub that changes with them. The rules of a set are in `AGENTS.md` of `peppy-superproject`.
+
+- The CI of the peppy pull request builds peppy, and the honezd that it bundles, with the head of the honez branch, in place of the commit that the lockfiles of peppy hold. The hubs of the set run that build. No release of honez is needed to test the change.
+- A new commit of the honez branch makes that CI out of date. The merge-set comment of each pull request of the set says so, and its "Re-run" box runs it again.
+- The `merge-set` check keeps the merge button of each pull request of the set blocked. The merge-set bot merges the set from the "Merge" box of that comment: honez first, with a merge commit, then peppy and the rest. Each pull request keeps its own required checks (`all` and `open-code-review` here) and the review of its code owners.
+- OpenCodeReview reviews the pull requests of the set together.
+
+A pull request of honez whose branch name no other repository has is alone: it runs the tests above, and its own merge button merges it. A pull request from a fork is in no set.
+
+Once the set merged, peppy `dev` builds with the commit that its lockfiles hold, as before the set: a release of honez, named in the manifests of peppy, brings the merged change to it.
 
 ## Releases
 
