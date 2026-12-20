@@ -62,7 +62,6 @@ class Decide(Checkout):
             [
                 ".github/CODEOWNERS",
                 ".github/workflows/open-code-review.yml",
-                ".github/workflows/peppybot-honez.yml",
                 ".github/pull_request_template.md",
                 ".github/ISSUE_TEMPLATE/bug.yml",
                 ".github/release.yml",
@@ -100,7 +99,7 @@ class Decide(Checkout):
             "rust-toolchain.toml",
             "DEFAULT_CONFIG.json5",
             ".config/nextest.toml",
-            "peppy-image/Dockerfile",
+            ".cargo/config.toml",
             "license.py",
         ):
             with self.subTest(path=path):
