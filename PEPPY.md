@@ -62,14 +62,14 @@ Do not create, move or delete a tag `peppy-release/<version>` by hand, do not cr
 
 honez has no release of its own: a commit of `main` reaches the daemons and the nodes of Peppy with a release of peppy. No workflow of this repository makes a version, a tag or a GitHub release, builds an image, or logs in to a registry. The Peppy Platform tests the image of its routers in its own CI: honezd starts and its REST plugin answers.
 
-The tags `1.10.2-1` to `1.10.2-5` are releases `<version>-<n>` of the fork, where `<version>` is the version of the workspace in `Cargo.toml` and `<n>` counts the releases of the fork on that version. Each has a GitHub release and a router image for linux/amd64 and linux/arm64, built from `peppy-image/Dockerfile` of its commit:
+The tags `1.10.2-1` to `1.10.2-5` are releases `<version>-<n>` of the fork, where `<version>` is the version of the workspace in `Cargo.toml` and `<n>` counts the releases of the fork on that version. Each has a GitHub release:
 
-- `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>`, their binary is `zenohd`, and their image is `ghcr.io/peppy-bot/zenoh`.
-- `1.10.2-4` and `1.10.2-5` have the names of honez, and their image is `ghcr.io/peppy-bot/honez`.
+- `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>` and their binary is `zenohd`.
+- `1.10.2-4` and `1.10.2-5` have the names of honez.
 
-The inventory `docs/container-images.csv` of `peppy-superproject` gives the source commit and the digest of each image.
+The router image `ghcr.io/peppy-bot/honez:1.10.2-5`, for linux/amd64 and linux/arm64, is a build of the tag `1.10.2-5` from `peppy-image/Dockerfile` of its commit. The inventory `docs/container-images.csv` of `peppy-superproject` gives its source commit and its digest.
 
-These tags, their GitHub releases and their images stay, so that a build that names one keeps its source. The tag ruleset "Release tags do not move" of the repository blocks the update and the deletion of a tag `<version>-<n>`. Do not push a new tag of this form.
+These tags, their GitHub releases and this image stay, so that a build that names one keeps its source. The tag ruleset "Release tags do not move" of the repository blocks the update and the deletion of a tag `<version>-<n>`. Do not push a new tag of this form.
 
 ## Take upstream changes
 
