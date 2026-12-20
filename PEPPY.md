@@ -64,8 +64,8 @@ honez has no release of its own: a commit of `main` reaches the daemons and the 
 
 The tags `1.10.2-1` to `1.10.2-5` are releases `<version>-<n>` of the fork, where `<version>` is the version of the workspace in `Cargo.toml` and `<n>` counts the releases of the fork on that version. Each has a GitHub release and a router image for linux/amd64 and linux/arm64, built from `peppy-image/Dockerfile` of its commit:
 
-- `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>`, their binary is `zenohd`, and their image is `peppybot/zenoh` on Docker Hub.
-- `1.10.2-4` and `1.10.2-5` have the names of honez, and their image is `peppybot/honez` on Docker Hub.
+- `1.10.2-1` to `1.10.2-3` have the names of upstream: their crates are `zenoh-<x>`, their binary is `zenohd`, and their image is `ghcr.io/peppy-bot/zenoh`.
+- `1.10.2-4` and `1.10.2-5` have the names of honez, and their image is `ghcr.io/peppy-bot/honez`.
 
 The inventory `docs/container-images.csv` of `peppy-superproject` gives the source commit and the digest of each image.
 
