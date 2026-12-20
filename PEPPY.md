@@ -1,6 +1,6 @@
 # honez, the Peppy fork of zenoh
 
-Peppy-bot/honez is a fork of [eclipse-zenoh/zenoh](https://github.com/eclipse-zenoh/zenoh). Peppy and its nodes take honez from the commit of `main` that the lockfiles of peppy hold, and the Peppy Platform builds its routers from the commit of its release of peppy.
+Peppy-bot/honez is a fork of [eclipse-zenoh/zenoh](https://github.com/eclipse-zenoh/zenoh). Peppy and its nodes take honez from the commit of `main` that the lockfiles of peppy hold.
 
 `main` is upstream zenoh with the names of honez, and the changes of the fork. A commit of `main` has no effect on a user until the lockfiles of peppy hold it.
 
@@ -52,7 +52,7 @@ The manifests of peppy name the branch `main` of this repository for each honez 
 A release of peppy `<version>` (for example `v0.43.0`) puts the tag `peppy-release/<version>` on the commit of honez that its lockfiles hold. The tag gives the honez of each released peppy:
 
 - **Nodes:** `peppy node init` and `peppy node sync` of a release build of peppy give a Rust node manifests that name this tag in place of the branch, and name it in the `Cargo.lock` of a node that holds that commit. Cargo resolves the tag for a node with no lockfile, and for one whose lockfile holds another commit. A node of that peppy builds with the honez of its daemon, however far `main` went since.
-- **The Peppy Platform:** `gh api repos/Peppy-bot/honez/commits/peppy-release/<version> --jq .sha` gives the commit of honez of a release of peppy. The Platform builds the honezd of its routers, with the REST plugin, from that commit, and tests the image of its routers in its own CI.
+- **The Peppy Platform:** `gh api repos/Peppy-bot/honez/commits/peppy-release/<version> --jq .sha` gives the commit of honez of a release of peppy.
 
 Only the workflow `Parallel release` of peppy makes such a tag, when it publishes the release, with the same tag on each hub. It first checks that `main` holds the commit. A new run of a release whose tag is already on that commit keeps the tag, and a run whose lockfiles hold another commit stops. Two releases of peppy whose lockfiles hold the same commit put two tags on it.
 
@@ -60,7 +60,7 @@ Do not create, move or delete a tag `peppy-release/<version>` by hand, do not cr
 
 ## No release of the fork
 
-honez has no release of its own: a commit of `main` reaches its users with a release of peppy. No workflow of this repository makes a version, a tag or a GitHub release, builds an image, or logs in to a registry.
+honez has no release of its own: a commit of `main` reaches the daemons and the nodes of Peppy with a release of peppy. No workflow of this repository makes a version, a tag or a GitHub release, builds an image, or logs in to a registry. The Peppy Platform tests the image of its routers in its own CI: honezd starts and its REST plugin answers.
 
 The tags `1.10.2-1` to `1.10.2-5` are releases `<version>-<n>` of the fork, where `<version>` is the version of the workspace in `Cargo.toml` and `<n>` counts the releases of the fork on that version. Each has a GitHub release and a router image for linux/amd64 and linux/arm64, built from `peppy-image/Dockerfile` of its commit:
 
