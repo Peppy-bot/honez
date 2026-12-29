@@ -133,7 +133,7 @@ r5y96/fKpt3xIYGEnKgybV8PENYLNU2H+8PjWVwLRbSS3esFtWkmUWSR
 fn tls_ends() -> &'static TlsEnds {
     static ENDS: OnceLock<TlsEnds> = OnceLock::new();
     ENDS.get_or_init(|| {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let cert_der = rustls_pemfile::certs(&mut Cursor::new(CERT_PEM))
             .next()
             .expect("cert pem")

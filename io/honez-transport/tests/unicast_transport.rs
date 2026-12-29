@@ -1371,7 +1371,7 @@ async fn transport_unicast_quic_no_bi_stream_does_not_block_admission() {
     /// server certificate and negotiating a Zenoh ALPN (required for the handshake to
     /// succeed), but performing no Zenoh exchange.
     fn quic_attacker_client_config() -> quinn::ClientConfig {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut crypto = rustls::ClientConfig::builder_with_provider(provider.clone())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
@@ -1610,6 +1610,104 @@ async fn transport_unicast_tls_only_mutual_success() {
         &MSG_SIZE_ALL,
     )
     .await;
+}
+
+// A root on the curve P-521, and a leaf for localhost with a P-521 key that it signed. The provider
+// `aws-lc-rs` of rustls has this curve, and the provider `ring` does not.
+#[cfg(any(
+    feature = "transport_quic",
+    all(feature = "transport_tls", target_family = "unix")
+))]
+mod p521 {
+    pub const CA: &str = "-----BEGIN CERTIFICATE-----
+MIICIzCCAYagAwIBAgIUU6T7/wbGENbnaowXV1R8beW0LB0wCgYIKoZIzj0EAwQw
+GzEZMBcGA1UEAwwQaG9uZXogUC01MjEgcm9vdDAgFw0yNjEyMjkxMTA2MjlaGA8y
+MTI2MTIwNTExMDYyOVowGzEZMBcGA1UEAwwQaG9uZXogUC01MjEgcm9vdDCBmzAQ
+BgcqhkjOPQIBBgUrgQQAIwOBhgAEADd8yAgBRgMnQwFjt4m/que0D4SdpV9l2h2h
+3nIHO+3gf+/73HQQYa657FI8v/lZMxMwFhm+nCLTpTdqRKPzqVfNAR+2BFku/mUD
+7cyN8/+XQ9TjlRIz+v2jGdoAJcXqt9oWRBl6WUmfpydcbqsvTpjdGhneI1FH9NMw
++mHpWailEQLwo2MwYTAdBgNVHQ4EFgQUJ0SQJbbskDcWns5U7saESDrRomgwHwYD
+VR0jBBgwFoAUJ0SQJbbskDcWns5U7saESDrRomgwDwYDVR0TAQH/BAUwAwEB/zAO
+BgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwQDgYoAMIGGAkFfwI4shu8W//h70NgX
+XIVl0haj7DomAoph+K8e4rBSpiIbEWgZx9uempssHtEqyTFsW9i/nfxHIZRHflHa
+S/Y/KwJBHnLCyWVWHAYN08MYY1qrnOMLBIHTGJXdxtYHLBabPMCaiOiwJMj9YAvW
+s2aOlLc2vREceX4a+8es4mNJbeMEYeo=
+-----END CERTIFICATE-----";
+
+    pub const CERT: &str = "-----BEGIN CERTIFICATE-----
+MIICUTCCAbOgAwIBAgIUEcl7kOHHcwgqpbmrJR8rSFzcvjUwCgYIKoZIzj0EAwQw
+GzEZMBcGA1UEAwwQaG9uZXogUC01MjEgcm9vdDAgFw0yNjEyMjkxMTA2MjlaGA8y
+MTI2MTIwNTExMDYyOVowFDESMBAGA1UEAwwJbG9jYWxob3N0MIGbMBAGByqGSM49
+AgEGBSuBBAAjA4GGAAQBR3FlVXMSamBaWWJOCByiCAmxY0oLLdDR/Tf4p/tScmBs
+IujSAE3SgA1M12bgQUFoqBsxRz4PEOHUnWgvevXmLQEAHQxe26Oi2eUf7GfFjlTK
+3fghwfFdAxCDS6Ugk2G0jgIjPFA56wIE1nMsNz6Nl6FGrOa+Gslu+5KA18hF4c/Y
+i9KjgZYwgZMwFAYDVR0RBA0wC4IJbG9jYWxob3N0MAwGA1UdEwEB/wQCMAAwDgYD
+VR0PAQH/BAQDAgeAMB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDAjAdBgNV
+HQ4EFgQUVGQunparDvF67pKO4iMKegN4Q8UwHwYDVR0jBBgwFoAUJ0SQJbbskDcW
+ns5U7saESDrRomgwCgYIKoZIzj0EAwQDgYsAMIGHAkFRPZYdOQiWh6ImkHa8bwYk
+LKysXnTeqnVWVCTZXL836RFGUqcOlCWbd0/Bt6KSDqzv6eOg+Fsw6r2xqI2YlAS9
+9AJCAbHLJad3l/WYk0Fc6Zg1uXRwa0VtBSu5ZxZSnH8y12i/KR+qeLCPTPip0e5Q
+vA0vrSgKxeHEe6ujaKExHsqkBkVT
+-----END CERTIFICATE-----";
+
+    pub const KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIHuAgEAMBAGByqGSM49AgEGBSuBBAAjBIHWMIHTAgEBBEIAyKHfDzXSfN7JUYMu
+c6tObcOfxnIBMjeGFy3BwKSTijcPM7BFThLox3SQiCJxfeJAekrgfY11HYHYkVge
+G2tb1NmhgYkDgYYABAFHcWVVcxJqYFpZYk4IHKIICbFjSgst0NH9N/in+1JyYGwi
+6NIATdKADUzXZuBBQWioGzFHPg8Q4dSdaC969eYtAQAdDF7bo6LZ5R/sZ8WOVMrd
++CHB8V0DEINLpSCTYbSOAiM8UDnrAgTWcyw3Po2XoUas5r4ayW77koDXyEXhz9iL
+0g==
+-----END PRIVATE KEY-----";
+}
+
+/// Runs a transport over `locator` on which each side presents a P-521
+/// certificate to the other one, with and without the check of the server name.
+#[cfg(any(
+    feature = "transport_quic",
+    all(feature = "transport_tls", target_family = "unix")
+))]
+async fn run_mutual_with_p521_certificates(locator: &str) {
+    use honez_link_commons::tls::config::*;
+
+    honez_util::init_log_from_env_or("error");
+
+    let channel = [Channel {
+        priority: Priority::DEFAULT,
+        reliability: Reliability::Reliable,
+    }];
+    for verify_name_on_connect in ["true", "false"] {
+        let mut endpoint: EndPoint = locator.parse().unwrap();
+        endpoint
+            .config_mut()
+            .extend_from_iter(
+                [
+                    (TLS_ROOT_CA_CERTIFICATE_RAW, p521::CA),
+                    (TLS_LISTEN_CERTIFICATE_RAW, p521::CERT),
+                    (TLS_LISTEN_PRIVATE_KEY_RAW, p521::KEY),
+                    (TLS_CONNECT_CERTIFICATE_RAW, p521::CERT),
+                    (TLS_CONNECT_PRIVATE_KEY_RAW, p521::KEY),
+                    (TLS_ENABLE_MTLS, "true"),
+                    (TLS_VERIFY_NAME_ON_CONNECT, verify_name_on_connect),
+                ]
+                .iter()
+                .copied(),
+            )
+            .unwrap();
+        let endpoints = [endpoint];
+        run_with_universal_transport(&endpoints, &endpoints, &channel, &MSG_SIZE_NOFRAG).await;
+    }
+}
+
+#[cfg(all(feature = "transport_tls", target_family = "unix"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transport_unicast_tls_only_mutual_p521_success() {
+    run_mutual_with_p521_certificates(&format!("tls/localhost:{}", get_free_tcp_port())).await;
+}
+
+#[cfg(feature = "transport_quic")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transport_unicast_quic_only_mutual_p521_success() {
+    run_mutual_with_p521_certificates(&format!("quic/localhost:{}", get_free_udp_port())).await;
 }
 
 #[cfg(all(feature = "transport_tls", target_family = "unix"))]
