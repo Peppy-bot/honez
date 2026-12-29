@@ -625,7 +625,62 @@ pub fn get_tls_server_name<'a>(address: &'a Address<'a>) -> ZResult<ServerName<'
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use honez_protocol::core::EndPoint;
+    use rustls::{ClientConnection, NamedGroup, ServerConnection};
+
     use super::*;
+
+    const CERT: &str = "-----BEGIN CERTIFICATE-----
+MIIBfzCCASWgAwIBAgIUR4NDY6ukY2P9uGtyRRP50teLAjcwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTIyOTExMzg0OFoYDzIxMjYxMjA1
+MTEzODQ4WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAASOzehsKEzpjG7jx3LAATm+o1EPXS9nZbVK33p8d/05h80ztU63yK65
+MLGsLdGL/bkBJsccrYCCFsH46V7PRF4Bo1MwUTAdBgNVHQ4EFgQUnZY7ZcM4prDn
+ajsWHAmXDXzzvCYwHwYDVR0jBBgwFoAUnZY7ZcM4prDnajsWHAmXDXzzvCYwDwYD
+VR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiBXYQLE7PT50q/x/GWuH8nd
+6RpteZtLkAc82ce7bxq7NgIhAJhzXqRAOQ5DewYYO8C71APr2d0a0qGfYV4mrLMk
+9Hab
+-----END CERTIFICATE-----";
+    const KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsudKs1Xm+/v6aeib
+UCw6gHgpoo78WM2QB1pH6A+SbQWhRANCAASOzehsKEzpjG7jx3LAATm+o1EPXS9n
+ZbVK33p8d/05h80ztU63yK65MLGsLdGL/bkBJsccrYCCFsH46V7PRF4B
+-----END PRIVATE KEY-----";
+
+    /// Reads the key exchange that a listener takes from the first message of
+    /// a client, with the configurations of a link.
+    #[tokio::test]
+    async fn a_link_agrees_on_a_post_quantum_key_exchange() {
+        let mut endpoint: EndPoint = "tls/localhost:0".parse().unwrap();
+        endpoint
+            .config_mut()
+            .extend_from_iter(
+                [
+                    (TLS_ROOT_CA_CERTIFICATE_RAW, CERT),
+                    (TLS_LISTEN_CERTIFICATE_RAW, CERT),
+                    (TLS_LISTEN_PRIVATE_KEY_RAW, KEY),
+                ]
+                .iter()
+                .copied(),
+            )
+            .unwrap();
+        let config = endpoint.config();
+        let server = TlsServerConfig::new(&config).await.unwrap().server_config;
+        let client = TlsClientConfig::new(&config).await.unwrap().client_config;
+
+        let name = ServerName::try_from("localhost").unwrap();
+        let mut client = ClientConnection::new(Arc::new(client), name).unwrap();
+        let mut server = ServerConnection::new(Arc::new(server)).unwrap();
+        let mut hello = Vec::new();
+        client.write_tls(&mut hello).unwrap();
+        server.read_tls(&mut hello.as_slice()).unwrap();
+        server.process_new_packets().unwrap();
+
+        let group = server.negotiated_key_exchange_group().unwrap();
+        assert_eq!(group.name(), NamedGroup::X25519MLKEM768);
+    }
 
     #[test]
     fn tls_configurator_use_public_pki() {
