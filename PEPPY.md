@@ -14,6 +14,12 @@ honez has its own names for its software, and keeps the names of the Zenoh proto
 
 The script `honez-rename/rename_to_honez.py` makes this rename on a tree of upstream zenoh. It does not change `PEPPY.md` and `honez-rename/`.
 
+## Encryption of the links
+
+The TLS and QUIC links of honez use the crypto provider `aws-lc-rs` of rustls, which has a post-quantum key exchange. Upstream zenoh uses the provider `ring`, which has none, and which rustls deprecates. When a merge of upstream adds a use of `rustls::crypto::ring`, change it to `rustls::crypto::aws_lc_rs`.
+
+The link probe of peppy (`probe_tls_reachable`) tells whether a router can link over TLS, so it has to name the provider of the honez that the lockfiles of peppy hold. Two providers accept different certificates: only `aws-lc-rs` has the curve P-521.
+
 ## Tests
 
 Each pull request and each commit of `main` runs the workflow `Tests` (`.github/workflows/tests.yml`):
