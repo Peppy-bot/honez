@@ -17,14 +17,12 @@
 mod test {
     use std::{
         fs,
-        path::PathBuf,
+        path::Path,
         str::FromStr,
-        sync::{atomic::AtomicBool, Arc, Mutex},
+        sync::{Arc, Mutex},
         time::Duration,
     };
 
-    use once_cell::sync::Lazy;
-    use tokio::runtime::Handle;
     use honez::{
         config::{WhatAmI, ZenohId},
         Session,
@@ -32,68 +30,58 @@ mod test {
     use honez_config::{Config, EndPoint, ModeDependentValue};
     use honez_core::{zlock, ztimeout};
     use honez_test::TestSessions;
+    use tempfile::TempDir;
+    use tokio::runtime::Handle;
 
     const TIMEOUT: Duration = Duration::from_secs(60);
     const SLEEP: Duration = Duration::from_secs(1);
     const KEY_EXPR: &str = "test/demo";
     const VALUE: &str = "zenoh";
-    static TESTFILES_PATH: Lazy<PathBuf> = Lazy::new(std::env::temp_dir);
-    static TESTFILES_CREATED: Lazy<AtomicBool> = Lazy::new(|| AtomicBool::new(false));
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn test_authentication_usrpwd() {
         honez_util::init_log_from_env_or("error");
-        create_new_files(TESTFILES_PATH.to_path_buf())
-            .await
-            .unwrap();
-        test_pub_sub_deny_then_allow_usrpswd().await;
-        test_pub_sub_allow_then_deny_usrpswd().await;
-        test_get_qbl_allow_then_deny_usrpswd().await;
-        test_get_qbl_deny_then_allow_usrpswd().await;
+        let testfiles = create_new_files().unwrap();
+        test_pub_sub_deny_then_allow_usrpswd(testfiles.path()).await;
+        test_pub_sub_allow_then_deny_usrpswd(testfiles.path()).await;
+        test_get_qbl_allow_then_deny_usrpswd(testfiles.path()).await;
+        test_get_qbl_deny_then_allow_usrpswd(testfiles.path()).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn test_authentication_tls() {
         honez_util::init_log_from_env_or("error");
-        create_new_files(TESTFILES_PATH.to_path_buf())
-            .await
-            .unwrap();
-        test_pub_sub_deny_then_allow_tls(false).await;
-        test_pub_sub_allow_then_deny_tls().await;
-        test_get_qbl_allow_then_deny_tls().await;
-        test_get_qbl_deny_then_allow_tls().await;
+        let testfiles = create_new_files().unwrap();
+        test_pub_sub_deny_then_allow_tls(testfiles.path(), false).await;
+        test_pub_sub_allow_then_deny_tls(testfiles.path()).await;
+        test_get_qbl_allow_then_deny_tls(testfiles.path()).await;
+        test_get_qbl_deny_then_allow_tls(testfiles.path()).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn test_authentication_quic() {
         honez_util::init_log_from_env_or("error");
-        create_new_files(TESTFILES_PATH.to_path_buf())
-            .await
-            .unwrap();
-        test_pub_sub_deny_then_allow_quic().await;
-        test_pub_sub_allow_then_deny_quic().await;
-        test_get_qbl_deny_then_allow_quic().await;
-        test_get_qbl_allow_then_deny_quic().await;
+        let testfiles = create_new_files().unwrap();
+        test_pub_sub_deny_then_allow_quic(testfiles.path()).await;
+        test_pub_sub_allow_then_deny_quic(testfiles.path()).await;
+        test_get_qbl_deny_then_allow_quic(testfiles.path()).await;
+        test_get_qbl_allow_then_deny_quic(testfiles.path()).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn test_authentication_lowlatency() {
         // Test link AuthIds accessibility for lowlatency transport
         honez_util::init_log_from_env_or("error");
-        create_new_files(TESTFILES_PATH.to_path_buf())
-            .await
-            .unwrap();
-        test_pub_sub_deny_then_allow_tls(true).await;
+        let testfiles = create_new_files().unwrap();
+        test_pub_sub_deny_then_allow_tls(testfiles.path(), true).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn test_authentication_subject_combinations() {
         honez_util::init_log_from_env_or("error");
-        create_new_files(TESTFILES_PATH.to_path_buf())
-            .await
-            .unwrap();
-        test_deny_allow_combination().await;
-        test_allow_deny_combination().await;
+        let testfiles = create_new_files().unwrap();
+        test_deny_allow_combination(testfiles.path()).await;
+        test_allow_deny_combination(testfiles.path()).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -109,13 +97,7 @@ mod test {
     }
 
     #[allow(clippy::all)]
-    async fn create_new_files(certs_dir: std::path::PathBuf) -> std::io::Result<()> {
-        let created = TESTFILES_CREATED.fetch_or(true, std::sync::atomic::Ordering::SeqCst);
-        if created {
-            // only create files once per tests
-            println!("Skipping testfile creation: files already created by another test instance");
-            return Ok(());
-        }
+    fn create_new_files() -> std::io::Result<TempDir> {
         use std::io::prelude::*;
         let ca_pem = b"-----BEGIN CERTIFICATE-----
 MIIDSzCCAjOgAwIBAgIIB42n1ZIkOakwDQYJKoZIhvcNAQELBQAwIDEeMBwGA1UE
@@ -270,14 +252,15 @@ client2name:client2passwd";
                 value: credentials_txt,
             },
         ];
+        let testfiles = tempfile::tempdir()?;
         for test_file in test_files {
-            let file_path = certs_dir.join(test_file.name);
+            let file_path = testfiles.path().join(test_file.name);
             let mut file = fs::File::create(&file_path)?;
             file.write_all(test_file.value)?;
         }
 
         println!("testfiles created successfully.");
-        Ok(())
+        Ok(testfiles)
     }
 
     fn get_locators_by_protocol(test_context: &TestSessions, protocol: &str) -> Vec<EndPoint> {
@@ -289,8 +272,8 @@ client2name:client2passwd";
             .collect()
     }
 
-    async fn get_basic_router_config_tls(lowlatency: bool) -> Config {
-        let cert_path = TESTFILES_PATH.to_string_lossy();
+    async fn get_basic_router_config_tls(testfiles: &Path, lowlatency: bool) -> Config {
+        let cert_path = testfiles.to_string_lossy();
         let mut config = honez_config::Config::default();
         config.set_mode(Some(WhatAmI::Router)).unwrap();
         config
@@ -342,8 +325,8 @@ client2name:client2passwd";
             .unwrap();
         config
     }
-    async fn get_basic_router_config_quic() -> Config {
-        let cert_path = TESTFILES_PATH.to_string_lossy();
+    async fn get_basic_router_config_quic(testfiles: &Path) -> Config {
+        let cert_path = testfiles.to_string_lossy();
         let mut config = honez_config::Config::default();
         config.set_mode(Some(WhatAmI::Router)).unwrap();
         config
@@ -389,7 +372,7 @@ client2name:client2passwd";
         config
     }
 
-    async fn get_basic_router_config_usrpswd() -> Config {
+    async fn get_basic_router_config_usrpswd(testfiles: &Path) -> Config {
         let mut config = honez_config::Config::default();
         config.set_mode(Some(WhatAmI::Router)).unwrap();
         config
@@ -417,13 +400,13 @@ client2name:client2passwd";
             .usrpwd
             .set_dictionary_file(Some(format!(
                 "{}/credentials.txt",
-                TESTFILES_PATH.to_string_lossy()
+                testfiles.to_string_lossy()
             )))
             .unwrap();
         config
     }
-    async fn get_basic_router_config_quic_usrpswd() -> Config {
-        let cert_path = TESTFILES_PATH.to_string_lossy();
+    async fn get_basic_router_config_quic_usrpswd(testfiles: &Path) -> Config {
+        let cert_path = testfiles.to_string_lossy();
         let mut config = honez_config::Config::default();
         config.set_mode(Some(WhatAmI::Router)).unwrap();
         config
@@ -463,7 +446,7 @@ client2name:client2passwd";
             .usrpwd
             .set_dictionary_file(Some(format!(
                 "{}/credentials.txt",
-                TESTFILES_PATH.to_string_lossy()
+                testfiles.to_string_lossy()
             )))
             .unwrap();
         config
@@ -489,9 +472,10 @@ client2name:client2passwd";
 
     async fn get_client_sessions_tls(
         test_context: &mut TestSessions,
+        testfiles: &Path,
         lowlatency: bool,
     ) -> (Session, Session) {
-        let cert_path = TESTFILES_PATH.to_string_lossy();
+        let cert_path = testfiles.to_string_lossy();
         println!("Opening client sessions");
         let locators = get_locators_by_protocol(test_context, "tls");
         let mut config = test_context.get_connector_config_with_endpoint(locators.clone());
@@ -586,8 +570,11 @@ client2name:client2passwd";
         (s01, s02)
     }
 
-    async fn get_client_sessions_quic(test_context: &mut TestSessions) -> (Session, Session) {
-        let cert_path = TESTFILES_PATH.to_string_lossy();
+    async fn get_client_sessions_quic(
+        test_context: &mut TestSessions,
+        testfiles: &Path,
+    ) -> (Session, Session) {
+        let cert_path = testfiles.to_string_lossy();
         println!("Opening client sessions");
         let locators = get_locators_by_protocol(test_context, "quic");
         let mut config = test_context.get_connector_config_with_endpoint(locators.clone());
@@ -707,8 +694,9 @@ client2name:client2passwd";
 
     async fn get_client_sessions_quic_usrpswd(
         test_context: &mut TestSessions,
+        testfiles: &Path,
     ) -> (Session, Session) {
-        let cert_path = TESTFILES_PATH.to_string_lossy();
+        let cert_path = testfiles.to_string_lossy();
         println!("Opening client sessions");
         let locators = get_locators_by_protocol(test_context, "quic");
         let mut config = test_context.get_connector_config_with_endpoint(locators.clone());
@@ -807,11 +795,11 @@ client2name:client2passwd";
         ztimeout!(s02.close()).unwrap();
     }
 
-    async fn test_pub_sub_deny_then_allow_tls(lowlatency: bool) {
+    async fn test_pub_sub_deny_then_allow_tls(testfiles: &Path, lowlatency: bool) {
         println!("test_pub_sub_deny_then_allow_tls");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_tls(lowlatency).await;
+        let mut config_router = get_basic_router_config_tls(testfiles, lowlatency).await;
 
         config_router
             .insert_json5(
@@ -853,7 +841,7 @@ client2name:client2passwd";
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
         let (sub_session, pub_session) =
-            get_client_sessions_tls(&mut test_context, lowlatency).await;
+            get_client_sessions_tls(&mut test_context, testfiles, lowlatency).await;
         {
             let publisher = pub_session.declare_publisher(KEY_EXPR).await.unwrap();
             let received_value = Arc::new(Mutex::new(String::new()));
@@ -876,10 +864,10 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_pub_sub_allow_then_deny_tls() {
+    async fn test_pub_sub_allow_then_deny_tls(testfiles: &Path) {
         println!("test_pub_sub_allow_then_deny_tls");
         let mut test_context = TestSessions::new();
-        let mut config_router = get_basic_router_config_tls(false).await;
+        let mut config_router = get_basic_router_config_tls(testfiles, false).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -919,7 +907,8 @@ client2name:client2passwd";
             .unwrap();
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (sub_session, pub_session) = get_client_sessions_tls(&mut test_context, false).await;
+        let (sub_session, pub_session) =
+            get_client_sessions_tls(&mut test_context, testfiles, false).await;
         {
             let publisher = ztimeout!(pub_session.declare_publisher(KEY_EXPR)).unwrap();
             let received_value = Arc::new(Mutex::new(String::new()));
@@ -944,11 +933,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_get_qbl_deny_then_allow_tls() {
+    async fn test_get_qbl_deny_then_allow_tls(testfiles: &Path) {
         println!("test_get_qbl_deny_then_allow_tls");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_tls(false).await;
+        let mut config_router = get_basic_router_config_tls(testfiles, false).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -990,7 +979,8 @@ client2name:client2passwd";
 
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (get_session, qbl_session) = get_client_sessions_tls(&mut test_context, false).await;
+        let (get_session, qbl_session) =
+            get_client_sessions_tls(&mut test_context, testfiles, false).await;
         {
             let mut received_value = String::new();
 
@@ -1028,11 +1018,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_get_qbl_allow_then_deny_tls() {
+    async fn test_get_qbl_allow_then_deny_tls(testfiles: &Path) {
         println!("test_get_qbl_allow_then_deny_tls");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_tls(false).await;
+        let mut config_router = get_basic_router_config_tls(testfiles, false).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1073,7 +1063,8 @@ client2name:client2passwd";
             .unwrap();
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (get_session, qbl_session) = get_client_sessions_tls(&mut test_context, false).await;
+        let (get_session, qbl_session) =
+            get_client_sessions_tls(&mut test_context, testfiles, false).await;
         {
             let mut received_value = String::new();
 
@@ -1111,11 +1102,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_pub_sub_deny_then_allow_quic() {
+    async fn test_pub_sub_deny_then_allow_quic(testfiles: &Path) {
         println!("test_pub_sub_deny_then_allow_quic");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_quic().await;
+        let mut config_router = get_basic_router_config_quic(testfiles).await;
 
         config_router
             .insert_json5(
@@ -1156,7 +1147,8 @@ client2name:client2passwd";
             .unwrap();
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (sub_session, pub_session) = get_client_sessions_quic(&mut test_context).await;
+        let (sub_session, pub_session) =
+            get_client_sessions_quic(&mut test_context, testfiles).await;
         {
             let publisher = pub_session.declare_publisher(KEY_EXPR).await.unwrap();
             let received_value = Arc::new(Mutex::new(String::new()));
@@ -1180,11 +1172,11 @@ client2name:client2passwd";
     }
 
     #[allow(unused)]
-    async fn test_pub_sub_allow_then_deny_quic() {
+    async fn test_pub_sub_allow_then_deny_quic(testfiles: &Path) {
         println!("test_pub_sub_allow_then_deny_quic");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_quic().await;
+        let mut config_router = get_basic_router_config_quic(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1224,7 +1216,8 @@ client2name:client2passwd";
             .unwrap();
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (sub_session, pub_session) = get_client_sessions_quic(&mut test_context).await;
+        let (sub_session, pub_session) =
+            get_client_sessions_quic(&mut test_context, testfiles).await;
         {
             let publisher = ztimeout!(pub_session.declare_publisher(KEY_EXPR)).unwrap();
             let received_value = Arc::new(Mutex::new(String::new()));
@@ -1250,11 +1243,11 @@ client2name:client2passwd";
     }
 
     #[allow(unused)]
-    async fn test_get_qbl_deny_then_allow_quic() {
+    async fn test_get_qbl_deny_then_allow_quic(testfiles: &Path) {
         println!("test_get_qbl_deny_then_allow_quic");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_quic().await;
+        let mut config_router = get_basic_router_config_quic(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1296,7 +1289,8 @@ client2name:client2passwd";
 
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (get_session, qbl_session) = get_client_sessions_quic(&mut test_context).await;
+        let (get_session, qbl_session) =
+            get_client_sessions_quic(&mut test_context, testfiles).await;
         {
             let mut received_value = String::new();
 
@@ -1335,11 +1329,11 @@ client2name:client2passwd";
     }
 
     #[allow(unused)]
-    async fn test_get_qbl_allow_then_deny_quic() {
+    async fn test_get_qbl_allow_then_deny_quic(testfiles: &Path) {
         println!("test_get_qbl_allow_then_deny_quic");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_quic().await;
+        let mut config_router = get_basic_router_config_quic(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1380,7 +1374,8 @@ client2name:client2passwd";
             .unwrap();
         println!("Opening router session");
         let _session = test_context.open_listener_with_cfg(config_router).await;
-        let (get_session, qbl_session) = get_client_sessions_quic(&mut test_context).await;
+        let (get_session, qbl_session) =
+            get_client_sessions_quic(&mut test_context, testfiles).await;
         {
             let mut received_value = String::new();
 
@@ -1418,11 +1413,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_pub_sub_deny_then_allow_usrpswd() {
+    async fn test_pub_sub_deny_then_allow_usrpswd(testfiles: &Path) {
         println!("test_pub_sub_deny_then_allow_usrpswd");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_usrpswd().await;
+        let mut config_router = get_basic_router_config_usrpswd(testfiles).await;
 
         config_router
             .insert_json5(
@@ -1487,11 +1482,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_pub_sub_allow_then_deny_usrpswd() {
+    async fn test_pub_sub_allow_then_deny_usrpswd(testfiles: &Path) {
         println!("test_pub_sub_allow_then_deny_usrpswd");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_usrpswd().await;
+        let mut config_router = get_basic_router_config_usrpswd(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1557,11 +1552,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_get_qbl_deny_then_allow_usrpswd() {
+    async fn test_get_qbl_deny_then_allow_usrpswd(testfiles: &Path) {
         println!("test_get_qbl_deny_then_allow_usrpswd");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_usrpswd().await;
+        let mut config_router = get_basic_router_config_usrpswd(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1642,11 +1637,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_get_qbl_allow_then_deny_usrpswd() {
+    async fn test_get_qbl_allow_then_deny_usrpswd(testfiles: &Path) {
         println!("test_get_qbl_allow_then_deny_usrpswd");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_usrpswd().await;
+        let mut config_router = get_basic_router_config_usrpswd(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1726,11 +1721,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_deny_allow_combination() {
+    async fn test_deny_allow_combination(testfiles: &Path) {
         println!("test_deny_allow_combination");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_quic_usrpswd().await;
+        let mut config_router = get_basic_router_config_quic_usrpswd(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1798,7 +1793,8 @@ client2name:client2passwd";
             ztimeout!(subscriber.undeclare()).unwrap();
         }
         close_sessions(sub_session, pub_session).await;
-        let (sub_session, pub_session) = get_client_sessions_quic_usrpswd(&mut test_context).await;
+        let (sub_session, pub_session) =
+            get_client_sessions_quic_usrpswd(&mut test_context, testfiles).await;
         {
             let publisher = ztimeout!(pub_session.declare_publisher(KEY_EXPR)).unwrap();
             let received_value = Arc::new(Mutex::new(String::new()));
@@ -1823,11 +1819,11 @@ client2name:client2passwd";
         test_context.close().await;
     }
 
-    async fn test_allow_deny_combination() {
+    async fn test_allow_deny_combination(testfiles: &Path) {
         println!("test_allow_deny_combination");
         let mut test_context = TestSessions::new();
 
-        let mut config_router = get_basic_router_config_quic_usrpswd().await;
+        let mut config_router = get_basic_router_config_quic_usrpswd(testfiles).await;
         config_router
             .insert_json5(
                 "access_control",
@@ -1895,7 +1891,8 @@ client2name:client2passwd";
             ztimeout!(subscriber.undeclare()).unwrap();
         }
         close_sessions(sub_session, pub_session).await;
-        let (sub_session, pub_session) = get_client_sessions_quic_usrpswd(&mut test_context).await;
+        let (sub_session, pub_session) =
+            get_client_sessions_quic_usrpswd(&mut test_context, testfiles).await;
         {
             let publisher = ztimeout!(pub_session.declare_publisher(KEY_EXPR)).unwrap();
             let received_value = Arc::new(Mutex::new(String::new()));
