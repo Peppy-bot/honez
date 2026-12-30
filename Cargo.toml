@@ -199,6 +199,7 @@ static_init = "1.0.3"
 stop-token = "0.7.0"
 syn = "2.0.110"
 talc = { version = "4.4.3", default-features = false }
+tempfile = "3.24.0"
 test-case = "3.3.1"
 time = "0.3.41"
 token-cell = { version = "2.0.0", default-features = false }
