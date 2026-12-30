@@ -12,7 +12,7 @@
 //   ZettaScale Zenoh Team, <zenoh@zettascale.tech>
 //
 
-use std::{fmt::DebugStruct, sync::Arc, time::Duration};
+use std::{fmt::DebugStruct, future::Future, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use tokio::sync::MutexGuard as AsyncMutexGuard;
@@ -23,6 +23,7 @@ use honez_protocol::{
     transport::TransportSn,
 };
 use honez_result::ZResult;
+use honez_runtime::ZRuntime;
 
 use super::link::{LinkUnicastWithOpenAck, MaybeOpenAck};
 use crate::{
@@ -53,16 +54,25 @@ pub(crate) type AddLinkResult<'a> = Result<
 >;
 pub(crate) type InitTransportResult = Result<Arc<dyn TransportUnicastTrait>, InitTransportError>;
 
-#[derive(Clone, Copy)]
 pub(crate) enum TransportStatus {
     Uninitialized,
     Alive,
     /// No link joins the transport any more. The task that closes the transport keeps the lock
-    /// of the status until `Closed`, so another task reads `Closing` only when that close was
-    /// dropped before its end.
-    Closing,
-    /// The callback got `closed`, and then the transport left the manager.
+    /// of the status until the callback got `closed` and the transport left the manager.
     Closed,
+}
+
+/// Runs a close to its end, also when the caller drops this future: a transport that stays half
+/// closed in the manager would refuse its peer for ever.
+pub(crate) async fn run_close(
+    close: impl Future<Output = ZResult<()>> + Send + 'static,
+) -> ZResult<()> {
+    ZRuntime::Net.spawn(close).await?
+}
+
+/// Calls `closed` of the callback. A panic of the callback does not stop the close.
+pub(crate) async fn notify_closed(callback: Arc<dyn TransportPeerEventHandler>) {
+    let _ = tokio::task::spawn_blocking(move || callback.closed()).await;
 }
 
 /*************************************/
@@ -93,12 +103,15 @@ pub(crate) trait TransportUnicastTrait: Send + Sync {
     /*************************************/
     /*               LINK                */
     /*************************************/
-    async fn add_link(
-        &self,
+    /// Takes the lock of the status, so that the transport cannot close between a check of the
+    /// status and this call.
+    async fn add_link<'a>(
+        &'a self,
+        status_guard: AsyncMutexGuard<'a, TransportStatus>,
         link: LinkUnicastWithOpenAck,
         other_initial_sn: TransportSn,
         other_lease: Duration,
-    ) -> AddLinkResult;
+    ) -> AddLinkResult<'a>;
 
     /*************************************/
     /*                TX                 */

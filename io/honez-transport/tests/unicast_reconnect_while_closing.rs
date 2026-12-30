@@ -59,6 +59,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// The callback of the first transport that waits until the test opens the gate.
 #[derive(Clone, Copy, PartialEq)]
 enum GatedCallback {
+    NewLink,
     DelLink,
     Closed,
 }
@@ -79,7 +80,8 @@ enum Event {
 }
 
 /// Reports what the handler of a manager gets, with the index of the transport.
-/// The gated callback of the first transport waits until the sender of `gate` drops.
+/// The gated callback of the first transport waits until the sender of `gate` drops, or
+/// panics when it gets a message from that sender.
 struct Handler {
     events: UnboundedSender<Event>,
     transports: UnboundedSender<TransportUnicast>,
@@ -121,7 +123,9 @@ impl PeerHandler {
     fn pass_gate(&self, callback: GatedCallback) {
         if let Some((_, gate)) = self.gate.as_ref().filter(|(gated, _)| *gated == callback) {
             let _ = self.events.send(Event::CallbackWaits(self.index));
-            let _ = gate.lock().unwrap().recv();
+            if gate.lock().unwrap().recv().is_ok() {
+                panic!("the callback of the test panics");
+            }
         }
     }
 }
@@ -132,7 +136,9 @@ impl TransportPeerEventHandler for PeerHandler {
         Ok(())
     }
 
-    fn new_link(&self, _link: Link) {}
+    fn new_link(&self, _link: Link) {
+        self.pass_gate(GatedCallback::NewLink);
+    }
 
     fn del_link(&self, _link: Link) {
         self.pass_gate(GatedCallback::DelLink);
@@ -160,13 +166,14 @@ impl Node {
     }
 
     /// The node, and the sender whose drop opens the gate.
-    fn gated(id: u8, is_lowlatency: bool, callback: GatedCallback) -> (Self, mpsc::Sender<()>) {
+    fn gated(
+        id: u8,
+        unicast: TransportManagerBuilderUnicast,
+        callback: GatedCallback,
+    ) -> (Self, mpsc::Sender<()>) {
         let (open_gate, gate) = mpsc::channel();
         let gate = Some((callback, Arc::new(Mutex::new(gate))));
-        (
-            Self::build(id, unicast_config(is_lowlatency), gate),
-            open_gate,
-        )
+        (Self::build(id, unicast, gate), open_gate)
     }
 
     fn build(
@@ -222,8 +229,9 @@ fn unicast_config(is_lowlatency: bool) -> TransportManagerBuilderUnicast {
         .qos(!is_lowlatency)
 }
 
-/// The records of the managers of this test binary: a manager says there that a new
-/// link waits for the transport that its peer already has.
+/// The records of the managers and of the transports of this test binary: a manager says
+/// there that a new link waits for the transport that its peer already has, and a
+/// transport that its close starts.
 fn log_records() -> broadcast::Receiver<String> {
     static RECORDS: OnceLock<broadcast::Sender<String>> = OnceLock::new();
     RECORDS
@@ -231,7 +239,11 @@ fn log_records() -> broadcast::Receiver<String> {
             let (records, _) = broadcast::channel(4096);
             let sender = records.clone();
             honez_util::log::init_log_with_callback(
-                |metadata| metadata.target().ends_with("unicast::manager"),
+                |metadata| {
+                    ["unicast::manager", "universal::transport"]
+                        .iter()
+                        .any(|module| metadata.target().ends_with(module))
+                },
                 move |record| {
                     let _ = sender.send(record.message.unwrap_or_default());
                 },
@@ -239,6 +251,18 @@ fn log_records() -> broadcast::Receiver<String> {
             records
         })
         .subscribe()
+}
+
+fn waiting_link(waiting: &TransportManager, peer: &TransportManager) -> String {
+    format!(
+        "[{}] Waiting for the status of the transport with peer: {}",
+        waiting.zid(),
+        peer.zid()
+    )
+}
+
+async fn wait_for_record(records: &mut broadcast::Receiver<String>, expected: &str) {
+    while records.recv().await.unwrap() != expected {}
 }
 
 /// A closing manager whose first transport waits in its gated callback.
@@ -260,7 +284,8 @@ impl ClosingTransport {
         gated_callback: GatedCallback,
         opener: Opener,
     ) -> Self {
-        let (mut closing, open_gate) = Node::gated(closing_id, is_lowlatency, gated_callback);
+        let (mut closing, open_gate) =
+            Node::gated(closing_id, unicast_config(is_lowlatency), gated_callback);
         let mut before_cut = Node::new(peer_id, is_lowlatency);
         let after_cut = Node::new(peer_id, is_lowlatency);
         let (first_connection, second_connection) = match opener {
@@ -301,11 +326,7 @@ impl ClosingTransport {
 
     /// Returns when the second connection waits for the end of the old transport.
     async fn second_connection_waits(&mut self, records: &mut broadcast::Receiver<String>) {
-        let waits = format!(
-            "[{}] Waiting for the status of the transport with peer: {}",
-            self.closing.manager.zid(),
-            self.after_cut.manager.zid()
-        );
+        let waits = waiting_link(&self.closing.manager, &self.after_cut.manager);
         ztimeout!(async {
             tokio::select! {
                 connected = &mut self.second_connection => panic!(
@@ -313,7 +334,7 @@ impl ClosingTransport {
                      the links of the old transport are {:?}",
                     self.old.get_links()
                 ),
-                _ = async { while records.recv().await.unwrap() != waits {} } => {}
+                _ = wait_for_record(records, &waits) => {}
             }
         });
     }
@@ -438,19 +459,103 @@ async fn a_second_close_of_the_old_lowlatency_transport_leaves_the_new_one() {
     close_twice_while_reconnecting([11, 12], true, GatedCallback::Closed).await;
 }
 
-/// `close_link` is a future of the caller, who can drop it, for example at a timeout.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_peer_gets_a_new_transport_after_a_dropped_close_of_its_last_link() {
+/// `close_link` is a future of the caller, who can drop it, for example at a timeout. The
+/// transport closes with no help of a peer that connects again.
+async fn reconnect_after_a_dropped_close(
+    ids: [u8; 2],
+    is_lowlatency: bool,
+    gated_callback: GatedCallback,
+) {
+    log_records();
     let mut transport =
-        ClosingTransport::new([13, 14], false, GatedCallback::DelLink, Opener::Peer).await;
+        ClosingTransport::new(ids, is_lowlatency, gated_callback, Opener::Peer).await;
     transport.closing_link.abort();
     assert!(ztimeout!(transport.closing_link)
         .unwrap_err()
         .is_cancelled());
 
-    ztimeout!(transport.second_connection).unwrap();
+    drop(transport.open_gate);
     assert_eq!(transport.closing.next_event().await, Event::Closed(0));
+    ztimeout!(transport.second_connection).unwrap();
     assert_new_transport(&mut transport.closing, &mut transport.after_cut).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dropped_close_of_the_last_link_goes_on_to_its_end() {
+    reconnect_after_a_dropped_close([13, 14], false, GatedCallback::DelLink).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dropped_close_of_a_lowlatency_transport_goes_on_to_its_end() {
+    reconnect_after_a_dropped_close([19, 20], true, GatedCallback::Closed).await;
+}
+
+async fn reconnect_after_a_panic(ids: [u8; 2], is_lowlatency: bool, gated_callback: GatedCallback) {
+    let mut records = log_records();
+    let mut transport =
+        ClosingTransport::new(ids, is_lowlatency, gated_callback, Opener::Peer).await;
+    transport.second_connection_waits(&mut records).await;
+
+    transport.open_gate.send(()).unwrap();
+    ztimeout!(transport.second_connection).unwrap();
+    if gated_callback != GatedCallback::Closed {
+        assert_eq!(transport.closing.next_event().await, Event::Closed(0));
+    }
+    assert_new_transport(&mut transport.closing, &mut transport.after_cut).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_panic_in_the_del_link_callback_does_not_stop_the_close() {
+    reconnect_after_a_panic([23, 24], false, GatedCallback::DelLink).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_panic_in_the_closed_callback_does_not_stop_the_close() {
+    reconnect_after_a_panic([25, 26], false, GatedCallback::Closed).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_panic_in_the_closed_callback_does_not_stop_the_close_of_a_lowlatency_transport() {
+    reconnect_after_a_panic([27, 28], true, GatedCallback::Closed).await;
+}
+
+/// A second link of the peer and then a close wait for the status of a transport that is
+/// alive.
+#[cfg(feature = "transport_multilink")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_close_does_not_pass_a_link_that_found_the_transport_alive() {
+    let mut records = log_records();
+    let two_links = || unicast_config(false).max_links(2);
+    let (mut closing, open_gate) = Node::gated(21, two_links(), GatedCallback::NewLink);
+    let peer = Node::build(22, two_links(), None);
+    let listener = peer.listen().await;
+    let first_connection = tokio::spawn(connection(&closing, listener.clone()));
+    assert_eq!(closing.next_event().await, Event::NewTransport(0));
+    let transport = closing.next_transport().await;
+    assert_eq!(closing.next_event().await, Event::CallbackWaits(0));
+
+    let mut second_connection = connection(&closing, listener);
+    let waits = waiting_link(&closing.manager, &peer.manager);
+    ztimeout!(async {
+        tokio::select! {
+            connected = &mut second_connection => panic!("{connected:?}"),
+            _ = wait_for_record(&mut records, &waits) => {}
+        }
+    });
+    let closing_transport = tokio::spawn(async move { transport.close().await });
+    let closes = format!(
+        "[{}] Closing transport with peer: {}",
+        closing.manager.zid(),
+        peer.manager.zid()
+    );
+    ztimeout!(wait_for_record(&mut records, &closes));
+
+    drop(open_gate);
+    let (first, second, closed) =
+        ztimeout!(async { tokio::join!(first_connection, second_connection, closing_transport) });
+    first.unwrap().unwrap();
+    second.unwrap();
+    closed.unwrap().unwrap();
 }
 
 /// The close of a WebSocket or TLS link writes to its socket, which waits while a peer

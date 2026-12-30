@@ -38,7 +38,9 @@ use crate::{
     unicast::{
         authentication::TransportAuthId,
         link::{LinkUnicastWithOpenAck, TransportLinkUnicast},
-        transport_unicast_inner::{AddLinkResult, TransportStatus, TransportUnicastTrait},
+        transport_unicast_inner::{
+            notify_closed, run_close, AddLinkResult, TransportStatus, TransportUnicastTrait,
+        },
         TransportConfigUnicast,
     },
     TransportManager, TransportPeerEventHandler,
@@ -132,7 +134,7 @@ impl TransportUnicastLowlatency {
         if let TransportStatus::Closed = *status_guard {
             return Ok(());
         }
-        *status_guard = TransportStatus::Closing;
+        *status_guard = TransportStatus::Closed;
 
         // Close and drop the link
         self.token.cancel();
@@ -144,29 +146,28 @@ impl TransportUnicastLowlatency {
         }
         let callback = zwrite!(self.callback).take();
         // Notify the callback that we have closed the transport
-        if let Some(cb) = callback.as_ref() {
-            cb.closed();
+        if let Some(cb) = callback {
+            notify_closed(cb).await;
         }
         // Delete the transport on the manager - this should be the last step to ensure that no new transport to the same peer can be added while we are closing this transport.
         // No task waits for the status of a transport of the manager with the lock of the transports of the manager, so this cannot deadlock.
         let _ = self.manager.del_transport_unicast(&self.config.zid).await;
-        *status_guard = TransportStatus::Closed;
         Ok(())
     }
 
-    async fn sync(
+    fn sync<'a>(
         &self,
+        mut status_guard: AsyncMutexGuard<'a, TransportStatus>,
         _initial_sn_rx: TransportSn,
-    ) -> ZResult<AsyncMutexGuard<'_, TransportStatus>> {
+    ) -> ZResult<AsyncMutexGuard<'a, TransportStatus>> {
         // Mark the transport as alive
-        let mut status_guard = zasynclock!(self.status);
         match *status_guard {
             TransportStatus::Uninitialized => {
                 *status_guard = TransportStatus::Alive;
                 Ok(status_guard)
             }
             TransportStatus::Alive => Ok(status_guard),
-            TransportStatus::Closing | TransportStatus::Closed => {
+            TransportStatus::Closed => {
                 let e = zerror!("Transport with peer {} is closed", self.config.zid);
                 tracing::trace!("{}", e);
                 Err(e.into())
@@ -258,15 +259,16 @@ impl TransportUnicastTrait for TransportUnicastLowlatency {
     /*************************************/
     /*               LINK                */
     /*************************************/
-    async fn add_link(
-        &self,
+    async fn add_link<'a>(
+        &'a self,
+        status_guard: AsyncMutexGuard<'a, TransportStatus>,
         link: LinkUnicastWithOpenAck,
         other_initial_sn: TransportSn,
         other_lease: Duration,
-    ) -> AddLinkResult {
+    ) -> AddLinkResult<'a> {
         tracing::trace!("Adding link: {}", link);
 
-        let status_guard = match self.sync(other_initial_sn).await {
+        let status_guard = match self.sync(status_guard, other_initial_sn) {
             Ok(status_guard) => status_guard,
             Err(e) => {
                 tracing::error!(
@@ -330,7 +332,8 @@ impl TransportUnicastTrait for TransportUnicastLowlatency {
     /*************************************/
     async fn close(&self, reason: u8) -> ZResult<()> {
         tracing::trace!("Closing transport with peer: {}", self.config.zid);
-        self.finalize(reason).await
+        let transport = self.clone();
+        run_close(async move { transport.finalize(reason).await }).await
     }
 
     async fn close_link(&self, link: Link) -> ZResult<()> {
@@ -340,6 +343,7 @@ impl TransportUnicastTrait for TransportUnicastLowlatency {
             "Closing link {link} on lowlatency transport with peer: {}",
             self.config.zid
         );
-        self.finalize(close::reason::GENERIC).await
+        let transport = self.clone();
+        run_close(async move { transport.finalize(close::reason::GENERIC).await }).await
     }
 }

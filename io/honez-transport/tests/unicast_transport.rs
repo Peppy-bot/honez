@@ -3046,6 +3046,35 @@ async fn transport_unicast_mixedrel_udp() {
     assert!(is_mixed_rel, "mixed_rel=1 should enable mixed reliability");
 }
 
+/// The refusal reaches the opener long before the timeouts of the handshake.
+#[cfg(feature = "transport_udp")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transport_unicast_lowlatency_refuses_mixedrel_udp() {
+    honez_util::init_log_from_env_or("error");
+
+    let manager = |id: u8| {
+        TransportManager::builder()
+            .whatami(WhatAmI::Peer)
+            .zid(ZenohIdProto::try_from([id]).unwrap())
+            .unicast(
+                TransportManager::config_unicast()
+                    .lowlatency(true)
+                    .qos(false)
+                    .open_timeout(TIMEOUT * 2)
+                    .accept_timeout(TIMEOUT * 2),
+            )
+            .build_test(Arc::new(honez_transport::DummyTransportEventHandler))
+            .unwrap()
+    };
+    let (acceptor, opener) = (manager(1), manager(2));
+    let endpoint: EndPoint = format!("udp/localhost:{}?rel=1;mixed_rel=1", get_free_udp_port())
+        .parse()
+        .unwrap();
+    ztimeout!(acceptor.add_listener(endpoint.clone())).unwrap();
+    ztimeout!(opener.open_transport_unicast(endpoint)).unwrap_err();
+    assert!(ztimeout!(acceptor.get_transports_unicast()).is_empty());
+}
+
 #[cfg(feature = "transport_udp")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn transport_unicast_mixedrel_udp_default() {

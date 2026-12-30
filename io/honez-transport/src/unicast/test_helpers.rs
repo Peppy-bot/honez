@@ -114,12 +114,13 @@ impl TransportUnicastTrait for MockTransportUnicastInner {
         unimplemented!("MockTransportUnicastInner::stats")
     }
 
-    async fn add_link(
-        &self,
+    async fn add_link<'a>(
+        &'a self,
+        _status_guard: AsyncMutexGuard<'a, TransportStatus>,
         _link: LinkUnicastWithOpenAck,
         _other_initial_sn: TransportSn,
         _other_lease: Duration,
-    ) -> AddLinkResult {
+    ) -> AddLinkResult<'a> {
         unimplemented!("MockTransportUnicastInner::add_link")
     }
 
