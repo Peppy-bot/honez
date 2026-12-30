@@ -35,7 +35,7 @@ use crate::net::routing::{
         tables::InterRegionFilter,
     },
     gateway::{get_or_set_route, node_id_as_source, Direction, RouteBuilder},
-    hat::{DispatcherContext, SendDeclare},
+    hat::{DispatcherContext, RegisterEntityResult, SendDeclare},
 };
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -67,7 +67,12 @@ impl Face {
                 send_declare,
             };
 
-            hats[region].register_subscriber(ctx.reborrow(), id, res.clone(), node_id, sub_info);
+            if let RegisterEntityResult::Rejected =
+                hats[region].register_subscriber(ctx.reborrow(), id, res.clone(), node_id, sub_info)
+            {
+                Resource::clean(&mut res);
+                return;
+            }
 
             hats[region].disable_data_routes(&mut res);
 

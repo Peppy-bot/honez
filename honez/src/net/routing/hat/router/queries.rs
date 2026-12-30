@@ -38,7 +38,10 @@ use crate::net::{
             tables::{QueryTargetQabl, QueryTargetQablSet, RoutingExpr, TablesData},
         },
         gateway::Direction,
-        hat::{DispatcherContext, HatBaseTrait, HatQueriesTrait, Sources, UnregisterEntityResult},
+        hat::{
+            DispatcherContext, HatBaseTrait, HatQueriesTrait, RegisterEntityResult, Sources,
+            UnregisterEntityResult,
+        },
         RoutingContext,
     },
 };
@@ -392,12 +395,12 @@ impl HatQueriesTrait for Hat {
         mut res: Arc<Resource>,
         node_id: NodeId,
         info: &QueryableInfoType,
-    ) {
+    ) -> RegisterEntityResult {
         debug_assert!(self.owns(ctx.src_face));
 
         let Some(router) = self.get_router(ctx.src_face, node_id) else {
             tracing::error!(%node_id, "Queryable from unknown router");
-            return;
+            return RegisterEntityResult::Rejected;
         };
 
         debug_assert_ne!(router, ctx.tables.zid);
@@ -408,6 +411,8 @@ impl HatQueriesTrait for Hat {
         self.router_qabls.insert(res.clone());
 
         self.propagate_sourced_queryable(ctx.tables, &res, info, Some(ctx.src_face), &router);
+
+        RegisterEntityResult::Registered
     }
 
     #[tracing::instrument(level = "debug", skip(ctx, _id), ret)]

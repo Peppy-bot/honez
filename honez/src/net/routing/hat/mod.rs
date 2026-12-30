@@ -437,6 +437,16 @@ pub(crate) trait HatInterestTrait {
     fn remote_interests(&self, tables: &TablesData) -> HashSet<RemoteInterest>;
 }
 
+/// Return value of entity registration methods.
+#[derive(Debug)]
+#[must_use = "a rejected entity must not be propagated"]
+pub(crate) enum RegisterEntityResult {
+    /// Indicates that the entity was registered.
+    Registered,
+    /// Indicates that the source of the declaration is unknown, thus the entity was not registered.
+    Rejected,
+}
+
 /// Return value of entity unregistration methods.
 ///
 /// This type is currently only used for queryables, i.e. the only entity with non-trivial info.
@@ -471,7 +481,7 @@ pub(crate) trait HatPubSubTrait {
         res: Arc<Resource>,
         nid: NodeId,
         info: &SubscriberInfo,
-    );
+    ) -> RegisterEntityResult;
 
     /// Unregister a subscriber entity.
     ///
@@ -560,7 +570,7 @@ pub(crate) trait HatQueriesTrait {
         res: Arc<Resource>,
         nid: NodeId,
         info: &QueryableInfoType,
-    );
+    ) -> RegisterEntityResult;
 
     /// Unregister a queryable entity.
     ///
@@ -644,7 +654,7 @@ pub(crate) trait HatTokenTrait {
         id: TokenId,
         res: Arc<Resource>,
         nid: NodeId,
-    );
+    ) -> RegisterEntityResult;
 
     /// Unregister a token entity.
     ///

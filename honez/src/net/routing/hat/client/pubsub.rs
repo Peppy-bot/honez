@@ -38,7 +38,9 @@ use crate::net::routing::{
         tables::{Route, RoutingExpr, TablesData},
     },
     gateway::{Direction, RouteBuilder, DEFAULT_NODE_ID},
-    hat::{DispatcherContext, HatBaseTrait, HatPubSubTrait, HatTrait, Sources},
+    hat::{
+        DispatcherContext, HatBaseTrait, HatPubSubTrait, HatTrait, RegisterEntityResult, Sources,
+    },
     RoutingContext,
 };
 
@@ -195,7 +197,7 @@ impl HatPubSubTrait for Hat {
         mut res: Arc<Resource>,
         _node_id: NodeId,
         info: &SubscriberInfo,
-    ) {
+    ) -> RegisterEntityResult {
         debug_assert!(self.owns(ctx.src_face));
 
         {
@@ -219,6 +221,8 @@ impl HatPubSubTrait for Hat {
         self.face_hat_mut(ctx.src_face)
             .remote_subs
             .insert(id, res.clone());
+
+        RegisterEntityResult::Registered
     }
 
     #[tracing::instrument(level = "debug", skip(ctx, id, _node_id), ret)]

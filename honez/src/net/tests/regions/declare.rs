@@ -17,14 +17,23 @@
 use honez_protocol::{
     core::{Bound, Region, WhatAmI, WireExpr},
     network::{
-        declare::queryable::ext::QueryableInfoType,
+        declare::{
+            common::ext::WireExprType, queryable::ext::QueryableInfoType, DeclareQueryable,
+            DeclareSubscriber, DeclareToken, UndeclareQueryable, UndeclareSubscriber,
+            UndeclareToken,
+        },
         interest::{InterestMode, InterestOptions},
-        Mapping,
+        DeclareBody, Mapping,
     },
 };
 
 use super::{
-    try_init_tracing_subscriber, Connection, EstablishedConnection, FaceDef, HarnessBuilder,
+    try_init_tracing_subscriber, Connection, EstablishedConnection, FaceDef, Harness,
+    HarnessBuilder, MockFace, RecordingPrimitives,
+};
+use crate::net::routing::{
+    dispatcher::{resource::Resource, tables::NodeId},
+    gateway::DEFAULT_NODE_ID,
 };
 
 /// Tests that the gateway doesn't propagate tokens to the source router region.
@@ -468,4 +477,206 @@ fn test_router_disconnect_undeclares_token() {
     r1_r2.disconnect();
 
     assert_eq!(r2s.recorder().undeclared_tokens().len(), 1);
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Entity {
+    Subscriber,
+    Queryable,
+    Token,
+}
+
+impl Entity {
+    fn declaration(self, wire_expr: WireExpr<'static>) -> DeclareBody {
+        match self {
+            Entity::Subscriber => {
+                DeclareBody::DeclareSubscriber(DeclareSubscriber { id: 0, wire_expr })
+            }
+            Entity::Queryable => DeclareBody::DeclareQueryable(DeclareQueryable {
+                id: 0,
+                wire_expr,
+                ext_info: QueryableInfoType::DEFAULT,
+            }),
+            Entity::Token => DeclareBody::DeclareToken(DeclareToken { id: 0, wire_expr }),
+        }
+    }
+
+    fn undeclaration(self, wire_expr: WireExpr<'static>) -> DeclareBody {
+        let ext_wire_expr = WireExprType { wire_expr };
+        match self {
+            Entity::Subscriber => DeclareBody::UndeclareSubscriber(UndeclareSubscriber {
+                id: 0,
+                ext_wire_expr,
+            }),
+            Entity::Queryable => DeclareBody::UndeclareQueryable(UndeclareQueryable {
+                id: 0,
+                ext_wire_expr,
+            }),
+            Entity::Token => DeclareBody::UndeclareToken(UndeclareToken {
+                id: 0,
+                ext_wire_expr,
+            }),
+        }
+    }
+
+    fn declarations_in(self, recorder: &RecordingPrimitives) -> usize {
+        match self {
+            Entity::Subscriber => recorder.subscribers().len(),
+            Entity::Queryable => recorder.queryables().len(),
+            Entity::Token => recorder.tokens().len(),
+        }
+    }
+
+    /// Asserts that a message of `src` reaches the entity through `dst`. A token gets no message.
+    fn assert_routed(self, src: &MockFace, dst: &MockFace, key_expr: &'static str) {
+        match self {
+            Entity::Subscriber => {
+                src.put(key_expr, vec![]);
+                assert_eq!(dst.recorder().pushes().len(), 1);
+            }
+            Entity::Queryable => {
+                src.query(1, key_expr);
+                assert_eq!(dst.recorder().requests().len(), 1);
+            }
+            Entity::Token => {}
+        }
+    }
+}
+
+const UNKNOWN_NODE_ID: NodeId = 7;
+
+/// A gateway with a router in its south region, and a local session that asks for every entity.
+struct SouthRouterSetup {
+    gateway: Harness,
+    _south: Harness,
+    connection: EstablishedConnection,
+    session: MockFace,
+}
+
+impl SouthRouterSetup {
+    fn new() -> Self {
+        try_init_tracing_subscriber();
+
+        let gateway = HarnessBuilder::new()
+            .mode(WhatAmI::Router)
+            .subregions([Region::default_south(WhatAmI::Router), Region::Local])
+            .build();
+        let south = HarnessBuilder::new().mode(WhatAmI::Router).build();
+
+        let mut connection = Connection {
+            a: &south,
+            a2b: FaceDef::default()
+                .mode(WhatAmI::Router)
+                .remote_bound(Bound::South),
+            b: &gateway,
+            b2a: FaceDef::default()
+                .mode(WhatAmI::Router)
+                .region(Region::default_south(WhatAmI::Router)),
+        }
+        .establish();
+        connection.bi_fwd();
+
+        let session = gateway.new_session();
+        session.interest(1, InterestMode::Future, InterestOptions::ALL, "**");
+
+        Self {
+            gateway,
+            _south: south,
+            connection,
+            session,
+        }
+    }
+
+    /// The face of the gateway for the south router.
+    fn south_face(&self) -> &MockFace {
+        &self.connection.b2a
+    }
+
+    fn has_resource(&self, key_expr: &str) -> bool {
+        let tables = zread!(self.gateway.gateway.tables.tables);
+        Resource::get_resource(&tables.data.root_res, key_expr).is_some()
+    }
+}
+
+#[test_case::test_matrix([Entity::Subscriber, Entity::Queryable, Entity::Token])]
+fn test_declaration_from_unknown_router_is_ignored(entity: Entity) {
+    const KEY_EXPR: &str = "k";
+
+    let setup = SouthRouterSetup::new();
+    let (south, session) = (setup.south_face(), &setup.session);
+
+    south.declare_from(UNKNOWN_NODE_ID, entity.declaration(KEY_EXPR.into()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 0);
+    assert!(!setup.has_resource(KEY_EXPR));
+
+    south.declare_from(DEFAULT_NODE_ID, entity.declaration(KEY_EXPR.into()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 1);
+    entity.assert_routed(session, south, KEY_EXPR);
+}
+
+/// The router learns the routing context after it ignored the declaration, so it accepts the
+/// source of the undeclaration of an entity that it never registered.
+#[test_case::test_matrix([Entity::Subscriber, Entity::Queryable, Entity::Token])]
+fn test_undeclaration_of_ignored_declaration_is_ignored(entity: Entity) {
+    const KEY_EXPR: &str = "k";
+    const EXPR_ID: u16 = 1;
+
+    let setup = SouthRouterSetup::new();
+    let (south, session) = (setup.south_face(), &setup.session);
+    let wire_expr = || WireExpr {
+        scope: EXPR_ID,
+        suffix: "".into(),
+        mapping: Mapping::Sender,
+    };
+
+    south.declare_keyexpr(None, EXPR_ID, KEY_EXPR);
+    south.declare_from(UNKNOWN_NODE_ID, entity.declaration(wire_expr()));
+    south.declare_from(DEFAULT_NODE_ID, entity.undeclaration(wire_expr()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 0);
+
+    south.declare_from(DEFAULT_NODE_ID, entity.declaration(wire_expr()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 1);
+    entity.assert_routed(session, south, KEY_EXPR);
+}
+
+/// The router ignored the declaration on `a/b`, so `a/b` is only the parent of `a/b/c` when the
+/// undeclaration arrives.
+#[test_case::test_matrix([Entity::Subscriber, Entity::Queryable, Entity::Token], [UNKNOWN_NODE_ID, DEFAULT_NODE_ID])]
+fn test_undeclaration_of_ignored_declaration_on_parent_key_is_ignored(
+    entity: Entity,
+    undeclaring_node_id: NodeId,
+) {
+    const KEY_EXPR: &str = "a/b";
+
+    let setup = SouthRouterSetup::new();
+    let (south, session) = (setup.south_face(), &setup.session);
+
+    south.declare_from(UNKNOWN_NODE_ID, entity.declaration(KEY_EXPR.into()));
+    south.declare_keyexpr(None, 1, "a/b/c");
+    south.declare_from(undeclaring_node_id, entity.undeclaration(KEY_EXPR.into()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 0);
+
+    south.declare_from(DEFAULT_NODE_ID, entity.declaration(KEY_EXPR.into()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 1);
+    entity.assert_routed(session, south, KEY_EXPR);
+}
+
+/// A session with a namespace undeclares a queryable on the key of the namespace, which can be only
+/// the parent of the key of the queryable. The id identifies the entity.
+#[test_case::test_matrix([Entity::Subscriber, Entity::Queryable, Entity::Token])]
+fn test_session_undeclares_by_id_on_parent_key(entity: Entity) {
+    let setup = SouthRouterSetup::new();
+    let session = &setup.session;
+
+    session.declare_from(DEFAULT_NODE_ID, entity.declaration("a/b".into()));
+    assert!(setup.has_resource("a/b"));
+
+    session.declare_from(DEFAULT_NODE_ID, entity.undeclaration("a".into()));
+    assert!(!setup.has_resource("a/b"));
 }

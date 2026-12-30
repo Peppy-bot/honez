@@ -42,8 +42,8 @@ use crate::net::routing::{
     },
     hat::{
         peer::{initial_interest, INITIAL_INTEREST_ID},
-        DispatcherContext, HatBaseTrait, HatQueriesTrait, HatTrait, SendDeclare, Sources,
-        UnregisterEntityResult,
+        DispatcherContext, HatBaseTrait, HatQueriesTrait, HatTrait, RegisterEntityResult,
+        SendDeclare, Sources, UnregisterEntityResult,
     },
     RoutingContext,
 };
@@ -350,7 +350,7 @@ impl HatQueriesTrait for Hat {
         mut res: Arc<Resource>,
         _node_id: NodeId,
         info: &QueryableInfoType,
-    ) {
+    ) -> RegisterEntityResult {
         debug_assert!(self.owns(ctx.src_face));
 
         self.face_hat_mut(ctx.src_face)
@@ -379,6 +379,8 @@ impl HatQueriesTrait for Hat {
                 get_mut_unchecked(ctx).qabl = new_face_info;
             }
         }
+
+        RegisterEntityResult::Registered
     }
 
     #[tracing::instrument(level = "debug", skip(ctx, id, _res, _node_id), ret)]
