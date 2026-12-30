@@ -666,3 +666,17 @@ fn test_undeclaration_of_ignored_declaration_on_parent_key_is_ignored(
     assert_eq!(entity.declarations_in(session.recorder()), 1);
     entity.assert_routed(session, south, KEY_EXPR);
 }
+
+/// A session with a namespace undeclares a queryable on the key of the namespace, which can be only
+/// the parent of the key of the queryable. The id identifies the entity.
+#[test_case::test_matrix([Entity::Subscriber, Entity::Queryable, Entity::Token])]
+fn test_session_undeclares_by_id_on_parent_key(entity: Entity) {
+    let setup = SouthRouterSetup::new();
+    let session = &setup.session;
+
+    session.declare_from(DEFAULT_NODE_ID, entity.declaration("a/b".into()));
+    assert!(setup.has_resource("a/b"));
+
+    session.declare_from(DEFAULT_NODE_ID, entity.undeclaration("a".into()));
+    assert!(!setup.has_resource("a/b"));
+}

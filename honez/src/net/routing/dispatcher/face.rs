@@ -503,8 +503,11 @@ impl Face {
     /// If `expr` is empty, acquires the write lock and calls `f(tables, None)`.
     /// Returns early without calling `f` if the mapping is unknown.
     ///
-    /// When `make_if_unknown` is `false`, the resource must already exist; returns early if not
-    /// found.  When `true`, an unknown resource is created (and matched) before calling `f`.
+    /// A resource without a context is unknown: it is only the parent of other resources.
+    ///
+    /// When `make_if_unknown` is `false`, calls `f(tables, None)` for an unknown resource, because
+    /// a hat can identify the entity by its id alone.  When `true`, an unknown resource is created
+    /// (and matched) before calling `f`.
     pub(crate) fn with_mapped_nullable_expr<F>(
         &self,
         expr: &WireExpr<'_>,
@@ -546,8 +549,9 @@ impl Face {
                 Resource::match_resource(&wtables.data, &mut res, matches);
                 (Some(res), wtables)
             } else {
-                tracing::error!(?prefix, suffix = ?expr.suffix, "Unknown resource");
-                return;
+                tracing::debug!(?prefix, suffix = ?expr.suffix, "Unknown resource");
+                drop(rtables);
+                (None, self.tables.tables.write().unwrap())
             }
         } else {
             (None, self.tables.tables.write().unwrap())
