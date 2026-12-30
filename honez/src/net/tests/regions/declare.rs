@@ -642,3 +642,27 @@ fn test_undeclaration_of_ignored_declaration_is_ignored(entity: Entity) {
     assert_eq!(entity.declarations_in(session.recorder()), 1);
     entity.assert_routed(session, south, KEY_EXPR);
 }
+
+/// The router ignored the declaration on `a/b`, so `a/b` is only the parent of `a/b/c` when the
+/// undeclaration arrives.
+#[test_case::test_matrix([Entity::Subscriber, Entity::Queryable, Entity::Token], [UNKNOWN_NODE_ID, DEFAULT_NODE_ID])]
+fn test_undeclaration_of_ignored_declaration_on_parent_key_is_ignored(
+    entity: Entity,
+    undeclaring_node_id: NodeId,
+) {
+    const KEY_EXPR: &str = "a/b";
+
+    let setup = SouthRouterSetup::new();
+    let (south, session) = (setup.south_face(), &setup.session);
+
+    south.declare_from(UNKNOWN_NODE_ID, entity.declaration(KEY_EXPR.into()));
+    south.declare_keyexpr(None, 1, "a/b/c");
+    south.declare_from(undeclaring_node_id, entity.undeclaration(KEY_EXPR.into()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 0);
+
+    south.declare_from(DEFAULT_NODE_ID, entity.declaration(KEY_EXPR.into()));
+
+    assert_eq!(entity.declarations_in(session.recorder()), 1);
+    entity.assert_routed(session, south, KEY_EXPR);
+}
