@@ -32,7 +32,7 @@ use crate::net::{
     routing::{
         dispatcher::{face::FaceState, tables::TablesData},
         gateway::{NodeId, Resource},
-        hat::{DispatcherContext, HatBaseTrait, HatTokenTrait, Sources},
+        hat::{DispatcherContext, HatBaseTrait, HatTokenTrait, RegisterEntityResult, Sources},
         RoutingContext,
     },
 };
@@ -284,12 +284,12 @@ impl HatTokenTrait for Hat {
         _id: TokenId,
         mut res: Arc<Resource>,
         node_id: NodeId,
-    ) {
+    ) -> RegisterEntityResult {
         debug_assert!(self.owns(ctx.src_face));
 
         let Some(router) = self.get_router(ctx.src_face, node_id) else {
             tracing::error!(%node_id, "Token from unknown router");
-            return;
+            return RegisterEntityResult::Rejected;
         };
 
         debug_assert_ne!(router, ctx.tables.zid);
@@ -298,6 +298,8 @@ impl HatTokenTrait for Hat {
         self.router_tokens.insert(res.clone());
 
         self.propagate_sourced_token(ctx.tables, &res, Some(ctx.src_face), &router);
+
+        RegisterEntityResult::Registered
     }
 
     #[tracing::instrument(level = "debug", skip(ctx, _id), ret)]

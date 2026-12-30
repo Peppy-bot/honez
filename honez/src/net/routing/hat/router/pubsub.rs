@@ -37,7 +37,7 @@ use crate::net::{
             tables::{Route, RoutingExpr, TablesData},
         },
         gateway::{Direction, RouteBuilder},
-        hat::{DispatcherContext, HatBaseTrait, HatPubSubTrait, Sources},
+        hat::{DispatcherContext, HatBaseTrait, HatPubSubTrait, RegisterEntityResult, Sources},
         RoutingContext,
     },
 };
@@ -376,12 +376,12 @@ impl HatPubSubTrait for Hat {
         mut res: Arc<Resource>,
         node_id: NodeId,
         info: &SubscriberInfo,
-    ) {
+    ) -> RegisterEntityResult {
         debug_assert!(self.owns(ctx.src_face));
 
         let Some(router) = self.get_router(ctx.src_face, node_id) else {
             tracing::error!(%node_id, "Subscriber from unknown router");
-            return;
+            return RegisterEntityResult::Rejected;
         };
 
         debug_assert_ne!(router, ctx.tables.zid);
@@ -390,6 +390,8 @@ impl HatPubSubTrait for Hat {
         self.router_subs.insert(res.clone());
 
         self.propagate_sourced_subscriber(ctx.tables, &res, info, Some(ctx.src_face), &router);
+
+        RegisterEntityResult::Registered
     }
 
     #[tracing::instrument(level = "debug", skip(ctx, _id, node_id), ret)]
@@ -414,7 +416,11 @@ impl HatPubSubTrait for Hat {
             return None;
         };
 
-        self.res_hat_mut(&mut res).router_subs.remove(&router);
+        if !self.res_hat_mut(&mut res).router_subs.remove(&router) {
+            tracing::error!(%router, ?res, "Unknown subscriber");
+            return None;
+        }
+
         if self.res_hat(&res).router_subs.is_empty() {
             self.router_subs.retain(|r| !Arc::ptr_eq(r, &res));
         }

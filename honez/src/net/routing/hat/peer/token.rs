@@ -28,7 +28,10 @@ use super::Hat;
 use crate::net::routing::{
     dispatcher::{face::FaceState, region::RegionMap, tables::TablesData},
     gateway::{FaceContext, NodeId, Resource},
-    hat::{DispatcherContext, HatBaseTrait, HatTokenTrait, HatTrait, SendDeclare, Sources},
+    hat::{
+        DispatcherContext, HatBaseTrait, HatTokenTrait, HatTrait, RegisterEntityResult,
+        SendDeclare, Sources,
+    },
     RoutingContext,
 };
 #[allow(unused_imports)]
@@ -178,7 +181,7 @@ impl HatTokenTrait for Hat {
         id: TokenId,
         mut res: Arc<Resource>,
         _nid: NodeId,
-    ) {
+    ) -> RegisterEntityResult {
         debug_assert!(self.owns(ctx.src_face));
 
         {
@@ -202,6 +205,8 @@ impl HatTokenTrait for Hat {
         self.face_hat_mut(ctx.src_face)
             .remote_tokens
             .insert(id, res.clone());
+
+        RegisterEntityResult::Registered
     }
 
     #[tracing::instrument(level = "debug", skip(ctx), ret)]

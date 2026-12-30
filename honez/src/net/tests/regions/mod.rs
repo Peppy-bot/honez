@@ -66,7 +66,7 @@ use crate::net::{
     primitives::{DeMux, EPrimitives, Primitives},
     protocol::linkstate::{LinkState, LinkStateList},
     routing::{
-        dispatcher::face::Face,
+        dispatcher::{face::Face, tables::NodeId},
         gateway::{Gateway, GatewayBuilder},
         RoutingContext,
     },
@@ -700,6 +700,17 @@ impl MockFace {
             ext_tstamp: None,
             ext_nodeid: NodeIdType::DEFAULT,
             body: DeclareBody::DeclareFinal(DeclareFinal),
+        });
+    }
+
+    /// Send `body` as a declaration of the node that the remote of this face knows as `node_id`.
+    pub(crate) fn declare_from(&self, node_id: NodeId, body: DeclareBody) {
+        self.face.send_declare(&mut Declare {
+            interest_id: None,
+            ext_qos: ext::QoSType::DECLARE,
+            ext_tstamp: None,
+            ext_nodeid: NodeIdType { node_id },
+            body,
         });
     }
 

@@ -49,7 +49,7 @@ use crate::net::routing::{
         tables::{InterRegionFilter, Tables},
     },
     gateway::{get_or_set_route, node_id_as_source, QueryDirection, QueryTargetQabl, RouteBuilder},
-    hat::{DispatcherContext, SendDeclare, UnregisterEntityResult},
+    hat::{DispatcherContext, RegisterEntityResult, SendDeclare, UnregisterEntityResult},
 };
 #[derive(Clone)]
 pub(crate) struct Query {
@@ -88,13 +88,16 @@ impl Face {
                 send_declare,
             };
 
-            tables.hats[region].register_queryable(
+            if let RegisterEntityResult::Rejected = tables.hats[region].register_queryable(
                 ctx.reborrow(),
                 id,
                 res.clone(),
                 node_id,
                 qabl_info,
-            );
+            ) {
+                Resource::clean(&mut res);
+                return;
+            }
 
             tables.hats[region].disable_query_routes(&mut res);
 
