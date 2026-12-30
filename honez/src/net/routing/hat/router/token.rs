@@ -324,7 +324,10 @@ impl HatTokenTrait for Hat {
             return None;
         };
 
-        self.res_hat_mut(&mut res).router_tokens.remove(&router);
+        if !self.res_hat_mut(&mut res).router_tokens.remove(&router) {
+            tracing::error!(%router, ?res, "Unknown token");
+            return None;
+        }
 
         if self.res_hat(&res).router_tokens.is_empty() {
             self.router_tokens.retain(|r| !Arc::ptr_eq(r, &res));
@@ -361,10 +364,15 @@ impl HatTokenTrait for Hat {
 
         // NOTE(regions): it's not true in general that the token had to have been propagated as is
         // the case for subscribers and queryables.
-
-        self.res_hat_mut(&mut res)
+        let was_propagated = self
+            .res_hat_mut(&mut res)
             .router_tokens
             .remove(&ctx.tables.zid);
+
+        if !was_propagated {
+            return;
+        }
+
         if self.res_hat(&res).router_tokens.is_empty() {
             self.router_tokens.retain(|r| !Arc::ptr_eq(r, &res));
         }

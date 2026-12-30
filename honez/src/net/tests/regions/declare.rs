@@ -545,7 +545,7 @@ impl Entity {
 
 const UNKNOWN_NODE_ID: NodeId = 7;
 
-/// A gateway with a router in its south region, and a local session that asks for every entity.
+/// A gateway with a router in its south region, and a local session that asks for every new entity.
 struct SouthRouterSetup {
     gateway: Harness,
     _south: Harness,
@@ -555,10 +555,14 @@ struct SouthRouterSetup {
 
 impl SouthRouterSetup {
     fn new() -> Self {
+        Self::with_gateway_mode(WhatAmI::Router)
+    }
+
+    fn with_gateway_mode(mode: WhatAmI) -> Self {
         try_init_tracing_subscriber();
 
         let gateway = HarnessBuilder::new()
-            .mode(WhatAmI::Router)
+            .mode(mode)
             .subregions([Region::default_south(WhatAmI::Router), Region::Local])
             .build();
         let south = HarnessBuilder::new().mode(WhatAmI::Router).build();
@@ -679,4 +683,207 @@ fn test_session_undeclares_by_id_on_parent_key(entity: Entity) {
 
     session.declare_from(DEFAULT_NODE_ID, entity.undeclaration("a".into()));
     assert!(!setup.has_resource("a/b"));
+}
+
+/// Two gateways with a link between them, and a south router with a link to both gateways. Each
+/// of the three has a local session that asks for every token.
+struct TwoGatewaysSetup {
+    _nodes: [Harness; 3],
+    connections: [EstablishedConnection; 3],
+    sessions: [MockFace; 3],
+}
+
+impl TwoGatewaysSetup {
+    /// More rounds than the messages of one declaration need to reach each node.
+    const MAX_FORWARDING_ROUNDS: usize = 100;
+
+    fn new(gateway_mode: WhatAmI) -> Self {
+        try_init_tracing_subscriber();
+
+        let south_region = Region::default_south(WhatAmI::Router);
+        let gateway = |zid: &str| {
+            HarnessBuilder::new()
+                .mode(gateway_mode)
+                .zid(zid.parse().unwrap())
+                .subregions([south_region, Region::Local])
+                .build()
+        };
+        let g0 = gateway("a0");
+        let g1 = gateway("a1");
+        let south = HarnessBuilder::new()
+            .mode(WhatAmI::Router)
+            .zid("b0".parse().unwrap())
+            .subregions([Region::Local])
+            .build();
+
+        let gateway_face = FaceDef::default().mode(gateway_mode);
+        let south_to = |gateway| {
+            Connection {
+                a: &south,
+                a2b: gateway_face.remote_bound(Bound::South),
+                b: gateway,
+                b2a: FaceDef::default()
+                    .mode(WhatAmI::Router)
+                    .region(south_region),
+            }
+            .establish()
+        };
+        let connections = [
+            Connection {
+                a: &g0,
+                a2b: gateway_face,
+                b: &g1,
+                b2a: gateway_face,
+            }
+            .establish(),
+            south_to(&g0),
+            south_to(&g1),
+        ];
+
+        let sessions = [&g0, &g1, &south].map(|node| node.new_session());
+        for session in &sessions {
+            session.interest(1, InterestMode::Future, InterestOptions::TOKENS, "**");
+        }
+
+        let mut setup = Self {
+            _nodes: [g0, g1, south],
+            connections,
+            sessions,
+        };
+        setup.forward_all();
+        setup
+    }
+
+    /// Forwards the messages between the nodes, and asserts that they come to an end.
+    fn forward_all(&mut self) {
+        EstablishedConnection::bi_fwd_many_bounded::<3, { Self::MAX_FORWARDING_ROUNDS }>(
+            self.connections.each_mut(),
+        );
+        assert!(
+            self.connections.iter().all(|c| c.is_bi_complete()),
+            "the nodes still exchange messages"
+        );
+    }
+
+    fn count_in_sessions<T>(
+        &self,
+        messages: impl Fn(&RecordingPrimitives) -> Vec<T>,
+    ) -> [usize; 3] {
+        self.sessions
+            .each_ref()
+            .map(|s| messages(s.recorder()).len())
+    }
+}
+
+/// Tests that the undeclaration of a token doesn't loop through the two gateways of a region, and
+/// that each session gets it once.
+#[test_case::test_matrix([WhatAmI::Router, WhatAmI::Peer], [0, 1, 2])]
+fn test_multiple_gateways_token_undeclaration(gateway_mode: WhatAmI, declaring_node: usize) {
+    let mut setup = TwoGatewaysSetup::new(gateway_mode);
+
+    setup.sessions[declaring_node].declare_token(None, 1, "k");
+    setup.forward_all();
+
+    assert_eq!(setup.count_in_sessions(|r| r.tokens()), [1; 3]);
+
+    setup.sessions[declaring_node].undeclare_token(1);
+    setup.forward_all();
+
+    assert_eq!(setup.count_in_sessions(|r| r.undeclared_tokens()), [1; 3]);
+}
+
+/// Tests that a gateway sends nothing when a router undeclares a token that the gateway doesn't
+/// know.
+#[test_case::test_matrix([Bound::North, Bound::South])]
+fn test_undeclaration_of_unknown_token_from_router_is_ignored(src: Bound) {
+    const KEY_EXPR: &str = "k";
+
+    let mut setup = SouthRouterSetup::new();
+    let north = HarnessBuilder::new().mode(WhatAmI::Router).build();
+    let mut north_connection = Connection {
+        a: &north,
+        a2b: FaceDef::default().mode(WhatAmI::Router),
+        b: &setup.gateway,
+        b2a: FaceDef::default().mode(WhatAmI::Router),
+    }
+    .establish();
+    EstablishedConnection::bi_fwd_many_unbounded([&mut north_connection, &mut setup.connection]);
+
+    let faces = [&north_connection.b2a, setup.south_face(), &setup.session];
+    let src_face = match src {
+        Bound::North => faces[0],
+        Bound::South => faces[1],
+    };
+    src_face.declare_from(
+        DEFAULT_NODE_ID,
+        Entity::Token.undeclaration(KEY_EXPR.into()),
+    );
+
+    assert_eq!(
+        faces.map(|f| f.recorder().undeclared_tokens().len()),
+        [0; 3]
+    );
+    assert!(!setup.has_resource(KEY_EXPR));
+}
+
+/// Same as [`test_undeclaration_of_unknown_token_from_router_is_ignored`] for the other nodes of a
+/// south region, which declare each of their tokens to the gateway.
+#[test_case::test_matrix([WhatAmI::Client, WhatAmI::Peer])]
+fn test_undeclaration_of_unknown_token_from_south_is_ignored(south_mode: WhatAmI) {
+    try_init_tracing_subscriber();
+
+    let south_region = Region::default_south(south_mode);
+    let gateway = HarnessBuilder::new()
+        .mode(WhatAmI::Router)
+        .subregions([south_region, Region::Local])
+        .build();
+    let south = gateway.new_face(FaceDef::default().mode(south_mode).region(south_region));
+    let session = gateway.new_session();
+    session.interest(1, InterestMode::Future, InterestOptions::TOKENS, "**");
+
+    south.declare_from(DEFAULT_NODE_ID, Entity::Token.undeclaration("k".into()));
+
+    assert!(session.recorder().undeclared_tokens().is_empty());
+}
+
+/// Tests that a gateway passes on the undeclaration of a token that it got as the answer to a
+/// current interest of a session. It registers the token only if the interest is also a future
+/// interest.
+///
+/// The south router gets neither the token nor its undeclaration.
+#[test_case::test_matrix(
+    [WhatAmI::Client, WhatAmI::Peer],
+    [InterestMode::Current, InterestMode::CurrentFuture]
+)]
+fn test_undeclaration_of_current_token_is_propagated(
+    gateway_mode: WhatAmI,
+    interest_mode: InterestMode,
+) {
+    const KEY_EXPR: &str = "k";
+
+    let setup = SouthRouterSetup::with_gateway_mode(gateway_mode);
+    let north = setup
+        .gateway
+        .new_face(FaceDef::default().remote_bound(Bound::South));
+
+    setup
+        .session
+        .interest(2, interest_mode, InterestOptions::TOKENS, "*");
+    let interest_id = north.recorder().interests().last().unwrap().id;
+    north.declare_token(Some(interest_id), 0, KEY_EXPR);
+    north.declare_final(interest_id);
+
+    let faces = [&setup.session, setup.south_face()];
+    assert_eq!(faces.map(|f| f.recorder().tokens().len()), [1, 0]);
+
+    north.declare_from(
+        DEFAULT_NODE_ID,
+        Entity::Token.undeclaration(KEY_EXPR.into()),
+    );
+
+    assert_eq!(
+        faces.map(|f| f.recorder().undeclared_tokens().len()),
+        [1, 0]
+    );
+    assert!(!setup.has_resource(KEY_EXPR));
 }

@@ -143,7 +143,7 @@ impl HatTokenTrait for Hat {
     ) -> Option<Arc<Resource>> {
         let Some(mut res) = self.face_hat_mut(ctx.src_face).remote_tokens.remove(&id) else {
             tracing::error!(id, "Unknown token");
-            return None;
+            return res;
         };
 
         if self

@@ -214,12 +214,12 @@ impl HatTokenTrait for Hat {
         &mut self,
         ctx: DispatcherContext,
         id: TokenId,
-        _res: Option<Arc<Resource>>,
+        res: Option<Arc<Resource>>,
         _nid: NodeId,
     ) -> Option<Arc<Resource>> {
         let Some(mut res) = self.face_hat_mut(ctx.src_face).remote_tokens.remove(&id) else {
             tracing::error!(id, "Unknown token");
-            return None;
+            return res.filter(|_| self.region().bound().is_north());
         };
 
         if self
