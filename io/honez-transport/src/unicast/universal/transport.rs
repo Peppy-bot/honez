@@ -97,8 +97,8 @@ pub(crate) struct TransportUnicastUniversal {
     // Mutex for notification
     pub(super) status: Arc<AsyncMutex<TransportStatus>>,
     // A `del_link` holds a read guard from the time it takes a link out of `links`
-    // until that link is closed, because the tasks of the link run until then.
-    // `delete` takes the write guard before it calls `closed`.
+    // until the tasks of that link have stopped. `retire` takes the write guard
+    // before it calls `closed`.
     pub(super) links_in_close: Arc<AsyncRwLock<()>>,
     // Transport statistics
     #[cfg(feature = "stats")]
@@ -166,16 +166,34 @@ impl TransportUnicastUniversal {
         // Mark the transport as no longer alive and keep the lock
         // to avoid concurrent new_transport and closing/closed notifications
         let mut status_guard = self.get_status().await;
-        *status_guard = TransportStatus::Closed;
+        if let TransportStatus::Closed = *status_guard {
+            return Ok(());
+        }
+        *status_guard = TransportStatus::Closing;
         let callback = self.callback.close();
 
         // Close all the links
-        let mut links = zwrite!(self.links).take();
-        for l in links.drain(..) {
+        let links = zwrite!(self.links).take();
+        for l in &links {
+            l.stop().await;
+        }
+        self.retire(status_guard, callback).await;
+        for l in links {
             let _ = l.close().await;
         }
+        Ok(())
+    }
+
+    /// The end of a `Closing` transport whose links are out of `links`, with their tasks
+    /// stopped. The sockets of the links close after it: that can take as long as a peer that
+    /// is gone does not read, and a peer that connects again waits for this function.
+    async fn retire(
+        &self,
+        mut status_guard: AsyncMutexGuard<'_, TransportStatus>,
+        callback: Option<&Arc<dyn TransportPeerEventHandler>>,
+    ) {
         // A `del_link` can have taken a link out of `links` before, and the tasks of
-        // that link run until it closes the link: no message may reach the callback
+        // that link run until it stops them: no message may reach the callback
         // after `closed`.
         drop(self.links_in_close.write().await);
 
@@ -184,14 +202,13 @@ impl TransportUnicastUniversal {
             cb.closed();
         }
         // Delete the transport on the manager - this should be the last step to ensure that no new transport to the same peer can be added while we are closing this transport.
-        // We also drop the status_guard, to avoid deadlock due to different lock acquisition order in init_existing_transport unicast.
-        // The lock is no longer needed at this point, as we have already marked the transport as not alive and taken the callback to notify it of the closure.
-        drop(status_guard);
+        // No task waits for the status of a transport of the manager with the lock of the transports of the manager, so this cannot deadlock.
         let _ = self.manager.del_transport_unicast(&self.config.zid).await;
-        Ok(())
+        *status_guard = TransportStatus::Closed;
     }
 
     pub(crate) async fn del_link(&self, link: Link) -> ZResult<()> {
+        let mut status_guard = self.get_status().await;
         let link_in_close = self.links_in_close.read().await;
         // Try to remove the link
         let Some((is_last, stl, associated_link)) = zwrite!(self.links).remove_link(&link) else {
@@ -200,6 +217,15 @@ impl TransportUnicastUniversal {
                 link,
                 self.config.zid
             )
+        };
+        // The lock of the status makes one step of the removal of the last link and of this
+        // mark: no link joins a transport that has lost its links.
+        let closing_guard = if is_last {
+            *status_guard = TransportStatus::Closing;
+            Some(status_guard)
+        } else {
+            drop(status_guard);
+            None
         };
 
         // Notify the callback
@@ -218,6 +244,18 @@ impl TransportUnicastUniversal {
             .await?;
         }
 
+        let stop_asl = async {
+            if let Some(asl) = &associated_link {
+                asl.stop().await;
+            }
+        };
+        tokio::join!(stl.stop(), stop_asl);
+        drop(link_in_close);
+
+        if let Some(status_guard) = closing_guard {
+            self.retire(status_guard, self.callback.close()).await;
+        }
+
         // Associated link must also be closed. run both close calls, return whichever failed first
         let close_asl = async {
             match associated_link {
@@ -226,11 +264,6 @@ impl TransportUnicastUniversal {
             }
         };
         let (close_stl_res, close_asl_res) = tokio::join!(stl.close(), close_asl);
-        drop(link_in_close);
-
-        if is_last {
-            self.delete().await?;
-        }
         close_stl_res.and(close_asl_res)
     }
 
@@ -255,7 +288,7 @@ impl TransportUnicastUniversal {
                 Ok(status_guard)
             }
             TransportStatus::Alive => Ok(status_guard),
-            TransportStatus::Closed => {
+            TransportStatus::Closing | TransportStatus::Closed => {
                 let e = zerror!("Transport with peer {} is closed", self.config.zid);
                 tracing::trace!("{}", e);
                 Err(e.into())

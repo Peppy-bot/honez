@@ -43,7 +43,7 @@ use crate::{
     common::transport_map::{TransportMap, TransportMapGuard},
     unicast::{
         lowlatency::transport::TransportUnicastLowlatency,
-        transport_unicast_inner::{InitTransportError, TransportUnicastTrait},
+        transport_unicast_inner::{InitTransportError, TransportStatus, TransportUnicastTrait},
         universal::transport::TransportUnicastUniversal,
         TransportConfigUnicast, TransportUnicast,
     },
@@ -816,44 +816,56 @@ impl TransportManager {
     ) -> ZResult<TransportUnicast> {
         // First verify that the manager is open and if the transport already exists
         let init_result = 'init: {
-            let guard = self.state.unicast.transports.lock().await;
-            if self.state.unicast.closed.load(SeqCst) {
+            let guard = loop {
+                let guard = self.state.unicast.transports.lock().await;
+                if self.state.unicast.closed.load(SeqCst) {
+                    drop(guard);
+                    let e = zerror!(
+                        "Can not add a transport with peer {}: the transport manager is closed",
+                        config.zid
+                    );
+                    let (l, asl) = link.fail();
+                    break 'init Err(InitTransportError::Link(Box::new((
+                        e.into(),
+                        l,
+                        asl,
+                        close::reason::GENERIC,
+                    ))));
+                }
+                let Some(transport) = guard.get(&config.zid) else {
+                    break guard;
+                };
                 drop(guard);
-                let e = zerror!(
-                    "Can not add a transport with peer {}: the transport manager is closed",
+
+                // A peer that connects again starts a new transport, so its link waits here
+                // for the end of the old transport, and does not join it.
+                tracing::trace!(
+                    "[{}] Waiting for the status of the transport with peer: {}",
+                    self.config.zid,
                     config.zid
                 );
-                let (l, asl) = link.fail();
-                break 'init Err(InitTransportError::Link(Box::new((
-                    e.into(),
-                    l,
-                    asl,
-                    close::reason::GENERIC,
-                ))));
-            }
-            match guard.get(&config.zid) {
-                Some(transport) => {
-                    drop(guard);
-                    self.init_existing_transport_unicast(
-                        config,
-                        link,
-                        other_initial_sn,
-                        other_lease,
-                        transport,
-                    )
-                    .await
+                let status = *transport.get_status().await;
+                match status {
+                    TransportStatus::Uninitialized | TransportStatus::Alive => {
+                        break 'init self
+                            .init_existing_transport_unicast(
+                                config,
+                                link,
+                                other_initial_sn,
+                                other_lease,
+                                transport,
+                            )
+                            .await;
+                    }
+                    // Nothing else ends a close that was dropped before its end.
+                    TransportStatus::Closing => {
+                        let _ = transport.close(close::reason::GENERIC).await;
+                    }
+                    TransportStatus::Closed => {}
                 }
-                None => {
-                    self.init_new_transport_unicast(
-                        config,
-                        link,
-                        other_initial_sn,
-                        other_lease,
-                        guard,
-                    )
-                    .await
-                }
-            }
+            };
+            self.init_new_transport_unicast(config, link, other_initial_sn, other_lease, guard)
+                .await
         };
 
         match init_result {

@@ -45,8 +45,8 @@ use honez_test::get_free_tcp_port;
 use honez_transport::{
     multicast::TransportMulticast,
     unicast::{TransportManagerBuilderUnicast, TransportUnicast},
-    DummyTransportPeerEventHandler, TransportEventHandler, TransportManager,
-    TransportMulticastEventHandler, TransportPeer, TransportPeerEventHandler,
+    TransportEventHandler, TransportManager, TransportMulticastEventHandler, TransportPeer,
+    TransportPeerEventHandler,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -143,7 +143,32 @@ impl TransportEventHandler for GatedAcceptor {
     }
 }
 
-struct Opener;
+/// Tells the test that a link of the transport of the opener closes.
+struct Opener {
+    del_links: UnboundedSender<()>,
+}
+
+struct OpenerPeer {
+    del_links: UnboundedSender<()>,
+}
+
+impl TransportPeerEventHandler for OpenerPeer {
+    fn handle_message(&self, _msg: NetworkMessageMut) -> ZResult<()> {
+        Ok(())
+    }
+
+    fn new_link(&self, _link: Link) {}
+
+    fn del_link(&self, _link: Link) {
+        let _ = self.del_links.send(());
+    }
+
+    fn closed(&self) {}
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 
 impl TransportEventHandler for Opener {
     fn new_unicast(
@@ -151,7 +176,9 @@ impl TransportEventHandler for Opener {
         _peer: TransportPeer,
         _transport: TransportUnicast,
     ) -> ZResult<Arc<dyn TransportPeerEventHandler>> {
-        Ok(Arc::new(DummyTransportPeerEventHandler))
+        Ok(Arc::new(OpenerPeer {
+            del_links: self.del_links.clone(),
+        }))
     }
 
     fn new_multicast(
@@ -162,17 +189,25 @@ impl TransportEventHandler for Opener {
     }
 }
 
-fn peer_manager(id: u8, handler: Arc<dyn TransportEventHandler>) -> TransportManager {
+fn peer_manager(
+    id: u8,
+    #[cfg_attr(not(feature = "transport_multilink"), allow(unused_variables))] max_links: usize,
+    handler: Arc<dyn TransportEventHandler>,
+) -> TransportManager {
+    let unicast = TransportManagerBuilderUnicast::default();
+    #[cfg(feature = "transport_multilink")]
+    let unicast = unicast.max_links(max_links);
     TransportManager::builder()
         .whatami(WhatAmI::Peer)
         .zid(ZenohIdProto::try_from([id]).unwrap())
-        .unicast(TransportManagerBuilderUnicast::default())
+        .unicast(unicast)
         .build_test(handler)
         .unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_transport_calls_closed_after_the_tasks_of_a_link_that_close_link_took_out() {
+/// `close_link` takes the first of the `links` of a transport out, and the transport
+/// closes before the tasks of that link have stopped.
+async fn close_a_transport_while_close_link_runs(links: usize) {
     honez_util::init_log_from_env_or("error");
 
     let (message_gate, mut message_waits, open_message_gate) = Gate::new();
@@ -181,6 +216,7 @@ async fn a_transport_calls_closed_after_the_tasks_of_a_link_that_close_link_took
     let (transports_tx, mut transports) = unbounded_channel();
     let acceptor = peer_manager(
         1,
+        links,
         Arc::new(GatedAcceptor {
             peer: Arc::new(GatedPeer {
                 message_gate,
@@ -190,14 +226,19 @@ async fn a_transport_calls_closed_after_the_tasks_of_a_link_that_close_link_took
             transports: transports_tx,
         }),
     );
-    let opener = peer_manager(2, Arc::new(Opener));
+    let (del_links, mut opener_del_links) = unbounded_channel();
+    let opener = peer_manager(2, links, Arc::new(Opener { del_links }));
 
     let endpoint: EndPoint = format!("tcp/127.0.0.1:{}", get_free_tcp_port())
         .parse()
         .unwrap();
     ztimeout!(acceptor.add_listener(endpoint.clone())).unwrap();
-    let to_acceptor = ztimeout!(opener.open_transport_unicast(endpoint)).unwrap();
+    let to_acceptor = ztimeout!(opener.open_transport_unicast(endpoint.clone())).unwrap();
+    for _ in 1..links {
+        ztimeout!(opener.open_transport_unicast(endpoint.clone())).unwrap();
+    }
     let transport = ztimeout!(transports.recv()).unwrap();
+    assert_eq!(transport.get_links().unwrap().len(), links);
 
     // A message of the opener is in the callback of the acceptor.
     let message = NetworkMessage::from(Push {
@@ -217,9 +258,19 @@ async fn a_transport_calls_closed_after_the_tasks_of_a_link_that_close_link_took
     };
     ztimeout!(del_link_waits.recv()).unwrap();
 
-    // The close of the transport runs as far as it can before the gates open.
+    // The close of the transport runs as far as it can before the gates open. The opener
+    // sees the close of a link that `close_link` left in the transport.
     let mut closing = Box::pin(transport.close());
-    let closed_before_the_gates_open = futures::poll!(&mut closing).is_ready();
+    let closed_before_the_gates_open = if links == 1 {
+        futures::poll!(&mut closing).is_ready()
+    } else {
+        ztimeout!(async {
+            tokio::select! {
+                _ = &mut closing => true,
+                _ = opener_del_links.recv() => false,
+            }
+        })
+    };
 
     drop(open_del_link_gate);
     drop(open_message_gate);
@@ -233,4 +284,15 @@ async fn a_transport_calls_closed_after_the_tasks_of_a_link_that_close_link_took
         !observed.closed_with_a_message_in_callback.load(SeqCst),
         "the transport called `closed` while a message of a link that close_link took out was in the callback"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transport_calls_closed_after_the_tasks_of_a_link_that_close_link_took_out() {
+    close_a_transport_while_close_link_runs(1).await;
+}
+
+#[cfg(feature = "transport_multilink")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transport_with_two_links_calls_closed_after_the_tasks_of_the_removed_link() {
+    close_a_transport_while_close_link_runs(2).await;
 }

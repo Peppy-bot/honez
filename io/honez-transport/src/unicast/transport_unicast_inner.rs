@@ -53,9 +53,15 @@ pub(crate) type AddLinkResult<'a> = Result<
 >;
 pub(crate) type InitTransportResult = Result<Arc<dyn TransportUnicastTrait>, InitTransportError>;
 
+#[derive(Clone, Copy)]
 pub(crate) enum TransportStatus {
     Uninitialized,
     Alive,
+    /// No link joins the transport any more. The task that closes the transport keeps the lock
+    /// of the status until `Closed`, so another task reads `Closing` only when that close was
+    /// dropped before its end.
+    Closing,
+    /// The callback got `closed`, and then the transport left the manager.
     Closed,
 }
 

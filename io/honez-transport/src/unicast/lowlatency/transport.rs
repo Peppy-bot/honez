@@ -129,7 +129,10 @@ impl TransportUnicastLowlatency {
         // Mark the transport as no longer alive and keep the lock
         // to avoid concurrent new_transport and closing/closed notifications
         let mut status_guard = self.get_status().await;
-        *status_guard = TransportStatus::Closed;
+        if let TransportStatus::Closed = *status_guard {
+            return Ok(());
+        }
+        *status_guard = TransportStatus::Closing;
 
         // Close and drop the link
         self.token.cancel();
@@ -145,10 +148,9 @@ impl TransportUnicastLowlatency {
             cb.closed();
         }
         // Delete the transport on the manager - this should be the last step to ensure that no new transport to the same peer can be added while we are closing this transport.
-        // We also drop the status_guard, to avoid deadlock due to different lock acquisition order in init_existing_transport unicast.
-        // The lock is no longer needed at this point, as we have already marked the transport as not alive and taken the callback to notify it of the closure.
-        drop(status_guard);
+        // No task waits for the status of a transport of the manager with the lock of the transports of the manager, so this cannot deadlock.
         let _ = self.manager.del_transport_unicast(&self.config.zid).await;
+        *status_guard = TransportStatus::Closed;
         Ok(())
     }
 
@@ -164,7 +166,7 @@ impl TransportUnicastLowlatency {
                 Ok(status_guard)
             }
             TransportStatus::Alive => Ok(status_guard),
-            TransportStatus::Closed => {
+            TransportStatus::Closing | TransportStatus::Closed => {
                 let e = zerror!("Transport with peer {} is closed", self.config.zid);
                 tracing::trace!("{}", e);
                 Err(e.into())
