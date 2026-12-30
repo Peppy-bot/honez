@@ -258,11 +258,16 @@ impl TransportLinkUnicastUniversal {
             .spawn_with_rt(honez_runtime::ZRuntime::RX, task);
     }
 
-    pub(super) async fn close(self) -> ZResult<()> {
-        tracing::trace!("{}: closing", self.link);
+    /// Stops the tasks of the link, so that no message goes through it any more.
+    pub(super) async fn stop(&self) {
+        tracing::trace!("{}: stopping", self.link);
         self.task_controller.terminate_all_async().await;
         self.pipeline.disable();
+    }
 
+    /// Closes the link, after `stop`.
+    pub(super) async fn close(self) -> ZResult<()> {
+        tracing::trace!("{}: closing", self.link);
         self.link.close(None).await
     }
 }

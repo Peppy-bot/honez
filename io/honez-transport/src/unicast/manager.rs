@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
 #[cfg(feature = "transport_compression")]
 use honez_config::CompressionUnicastConf;
 use honez_config::{Config, LinkTxConf, QoSUnicastConf, TransportUnicastConf};
@@ -43,7 +43,7 @@ use crate::{
     common::transport_map::{TransportMap, TransportMapGuard},
     unicast::{
         lowlatency::transport::TransportUnicastLowlatency,
-        transport_unicast_inner::{InitTransportError, TransportUnicastTrait},
+        transport_unicast_inner::{InitTransportError, TransportStatus, TransportUnicastTrait},
         universal::transport::TransportUnicastUniversal,
         TransportConfigUnicast, TransportUnicast,
     },
@@ -508,13 +508,14 @@ impl TransportManager {
     /*************************************/
     /*             TRANSPORT             */
     /*************************************/
-    async fn init_existing_transport_unicast(
+    async fn init_existing_transport_unicast<'a>(
         &self,
         config: TransportConfigUnicast,
         link: LinkUnicastWithOpenAck,
         other_initial_sn: TransportSn,
         other_lease: Duration,
-        transport: Arc<dyn TransportUnicastTrait>,
+        transport: &'a Arc<dyn TransportUnicastTrait>,
+        status_guard: AsyncMutexGuard<'a, TransportStatus>,
     ) -> InitTransportResult {
         let existing_config = transport.get_config();
         // Verify that fundamental parameters are correct.
@@ -538,7 +539,7 @@ impl TransportManager {
 
         // Add the link to the transport
         let (start_tx, start_rx, ack, add_link_guard) = transport
-            .add_link(link, other_initial_sn, other_lease)
+            .add_link(status_guard, link, other_initial_sn, other_lease)
             .await
             .map_err(|e| InitTransportError::Link(Box::new(e)))?;
 
@@ -551,7 +552,7 @@ impl TransportManager {
         start_tx();
 
         // notify transport's callback interface that there is a new link
-        Self::notify_new_link_unicast(&transport, c_link)
+        Self::notify_new_link_unicast(transport, c_link)
             .await
             .map_err(|e| {
                 InitTransportError::Transport((e, transport.clone(), close::reason::GENERIC))
@@ -561,7 +562,7 @@ impl TransportManager {
 
         drop(add_link_guard);
 
-        Ok(transport)
+        Ok(transport.clone())
     }
 
     async fn notify_new_link_unicast(
@@ -726,15 +727,13 @@ impl TransportManager {
             )
         };
 
-        // Add the link to the transport
-        let (start_tx, start_rx, ack, add_link_guard) =
-            match t.add_link(link, other_initial_sn, other_lease).await {
-                Ok(val) => val,
-                Err(e) => {
-                    let _ = t.close(e.3).await;
-                    return Err(InitTransportError::Link(Box::new(e)));
-                }
-            };
+        // Add the link to the transport. On an error the transport has no link and is not in the
+        // manager yet, so there is nothing to close.
+        let status_guard = t.get_status().await;
+        let (start_tx, start_rx, ack, add_link_guard) = t
+            .add_link(status_guard, link, other_initial_sn, other_lease)
+            .await
+            .map_err(|e| InitTransportError::Link(Box::new(e)))?;
 
         macro_rules! transport_error {
             ($s:expr, $reason:expr) => {
@@ -816,44 +815,51 @@ impl TransportManager {
     ) -> ZResult<TransportUnicast> {
         // First verify that the manager is open and if the transport already exists
         let init_result = 'init: {
-            let guard = self.state.unicast.transports.lock().await;
-            if self.state.unicast.closed.load(SeqCst) {
+            let guard = loop {
+                let guard = self.state.unicast.transports.lock().await;
+                if self.state.unicast.closed.load(SeqCst) {
+                    drop(guard);
+                    let e = zerror!(
+                        "Can not add a transport with peer {}: the transport manager is closed",
+                        config.zid
+                    );
+                    let (l, asl) = link.fail();
+                    break 'init Err(InitTransportError::Link(Box::new((
+                        e.into(),
+                        l,
+                        asl,
+                        close::reason::GENERIC,
+                    ))));
+                }
+                let Some(transport) = guard.get(&config.zid) else {
+                    break guard;
+                };
                 drop(guard);
-                let e = zerror!(
-                    "Can not add a transport with peer {}: the transport manager is closed",
+
+                // A peer that connects again starts a new transport, so its link waits here
+                // for the end of the old transport, and does not join it.
+                tracing::trace!(
+                    "[{}] Waiting for the status of the transport with peer: {}",
+                    self.config.zid,
                     config.zid
                 );
-                let (l, asl) = link.fail();
-                break 'init Err(InitTransportError::Link(Box::new((
-                    e.into(),
-                    l,
-                    asl,
-                    close::reason::GENERIC,
-                ))));
-            }
-            match guard.get(&config.zid) {
-                Some(transport) => {
-                    drop(guard);
-                    self.init_existing_transport_unicast(
+                let status_guard = transport.get_status().await;
+                if let TransportStatus::Closed = *status_guard {
+                    continue;
+                }
+                break 'init self
+                    .init_existing_transport_unicast(
                         config,
                         link,
                         other_initial_sn,
                         other_lease,
-                        transport,
+                        &transport,
+                        status_guard,
                     )
-                    .await
-                }
-                None => {
-                    self.init_new_transport_unicast(
-                        config,
-                        link,
-                        other_initial_sn,
-                        other_lease,
-                        guard,
-                    )
-                    .await
-                }
-            }
+                    .await;
+            };
+            self.init_new_transport_unicast(config, link, other_initial_sn, other_lease, guard)
+                .await
         };
 
         match init_result {
