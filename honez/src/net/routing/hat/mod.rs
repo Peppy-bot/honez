@@ -659,6 +659,13 @@ pub(crate) trait HatTokenTrait {
     /// Unregister a token entity.
     ///
     /// The callee hat assumes that it owns the source face.
+    ///
+    /// Returns the resource whose undeclaration concerns the other regions, if any.
+    ///
+    /// For a token that the hat doesn't know, a north-bound client or peer hat returns `res`: its
+    /// remote also undeclares the tokens that answered a current interest and the tokens that
+    /// existed before a future interest, which the hat doesn't register. Any other hat registers
+    /// each token of its region, so the undeclaration of an unknown token stops there.
     fn unregister_token(
         &mut self,
         ctx: DispatcherContext,

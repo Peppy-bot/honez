@@ -152,12 +152,14 @@ impl Face {
                     send_declare,
                 };
 
-                // NOTE(regions): tables.hats[region] might not know about this token, but it still
-                // needs to be unpropagated
-                if let Some(mut res) = tables.hats[region]
-                    .unregister_token(ctx.reborrow(), id, res.clone(), node_id)
-                    .or(res)
-                {
+                let unregistered =
+                    tables.hats[region].unregister_token(ctx.reborrow(), id, res.clone(), node_id);
+
+                if let Some(mut res) = res {
+                    Resource::clean(&mut res);
+                }
+
+                if let Some(mut res) = unregistered {
                     let rem = tables
                         .hats
                         .values_mut()
